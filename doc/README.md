@@ -33,13 +33,15 @@ hojas y muestra sus filas en una cuadrícula virtualizada.
 
 ```text
 index.html + styles.css + renderer.js
-            |
+            |               |
+            |               +---- logic-view.js ---- logic-model.js
+            |                       | estado y metadatos en el renderer
             | window.api (contextBridge)
             v
          preload.js
             | IPC de Electron
             v
-          main.js ---- diálogo nativo de selección
+          main.js ---- diálogos nativos y archivos JSON de lógicas
             | utilityProcess: mensajes con id
             v
        worker/worker.js
@@ -90,6 +92,21 @@ conteo por hoja, suma, promedio, mínimo y máximo. Las condiciones usan `=`,
 se unen con Y/O. Y tiene precedencia sobre O. El valor se conserva literalmente
 como texto, sin evaluación ni conversión de tipos en esta etapa.
 
+El árbol «Proyecto» agrupa las lógicas y la barra lateral permite crearlas,
+importarlas o exportar el documento. Las tablas resumen agrupaciones, medidas
+y filtros. Sus formularios modales muestran una expresión del borrador; para
+filtros también muestran la expresión completa con la precedencia de Y sobre O.
+Los cambios se aplican al guardar; cancelar o cerrar el modal los descarta.
+El encabezado permite renombrar, exportar individualmente o eliminar la lógica
+seleccionada. Cada fila de las tablas permite editar o quitar su elemento.
+
+Las lógicas y la selección se guardan en el estado de `renderer.js` durante la
+sesión; no se guardan automáticamente en disco. Al salir de la sección se
+desmontan su DOM y sus escuchadores, pero las lógicas permanecen en ese estado.
+`logic-view.js` edita los planos con los metadatos de hojas y encabezados;
+`logic-model.js` valida y comprueba referencias. La sección no solicita filas
+al worker ni procesa el Excel.
+
 El formato JSON contiene `format: "mci-auditor-logic"`, `version: 1`,
 `kind: "logic" | "document"` y un arreglo `logics`. Los campos de cada lógica
 son `name`, `groups`, `measures` y `conditions`; los elementos usan `sheet` y
@@ -97,15 +114,41 @@ son `name`, `groups`, `measures` y `conditions`; los elementos usan `sheet` y
 vacía; las demás usan `sum`, `average`, `min` o `max`. Cada condición incluye
 `operator`, `value` y `join` (`AND` o `OR`); el conector de la primera se
 ignora. La importación valida estructura y versión antes de añadir lógicas,
-sin reemplazar las existentes. Los archivos se limitan a 10 MB.
+sin reemplazar las existentes. `kind: "logic"` exige exactamente una lógica;
+un documento importado no puede estar vacío. Los nombres deben contener texto
+y las referencias deben tener hoja y, salvo el conteo, columna no vacías.
+Los archivos se limitan a 10 MB.
+
+Ejemplo de una lógica exportada:
+
+```json
+{
+  "format": "mci-auditor-logic",
+  "version": 1,
+  "kind": "logic",
+  "logics": [{
+    "name": "Resumen de ventas",
+    "groups": [{ "sheet": "Ventas", "column": "Tipo de artículo" }],
+    "measures": [
+      { "operation": "count", "sheet": "Ventas", "column": "" },
+      { "operation": "sum", "sheet": "Ventas", "column": "Importe" }
+    ],
+    "conditions": [
+      { "sheet": "Ventas", "column": "Estado", "operator": "=", "value": "Activo", "join": "AND" },
+      { "sheet": "Ventas", "column": "Importe", "operator": ">", "value": "100", "join": "AND" }
+    ]
+  }]
+}
+```
 
 La compatibilidad comprueba nombres exactos de hojas y columnas contra los
 metadatos cargados. Las referencias faltantes se indican, pero no se descarta
 la lógica: puede exportarse o corregirse. La comprobación no valida tipos,
 valores ni la forma de combinar hojas. Al cambiar de Excel se ofrece guardar
 todo el documento o descartarlo; cancelar el diálogo o el guardado conserva el
-Excel y las lógicas actuales. Una carga inicial permite importar primero un
-documento lógico y comprobarlo cuando se abre el Excel.
+Excel y las lógicas actuales. Si se continúa, las lógicas se limpian antes de
+analizar el nuevo archivo, incluso si la carga falla. Una carga inicial permite
+importar primero un documento lógico y comprobarlo cuando se abre el Excel.
 
 **TODO para Análisis y estructuración:** definir inferencia y conversiones de
 tipos a partir de los valores de Excel, el tratamiento de vacíos y comparaciones,
@@ -156,6 +199,8 @@ hojas a metadatos para la carga y conserva sus filas para consultas posteriores.
 | Selección, arrastre o formatos admitidos | `renderer.js`, `preload.js` y `main.js`; el filtro del diálogo y la validación de extensión están en `main.js`. El parser y ExcelJS también deben admitir el formato. Actualizar ayuda, documentación y pruebas correspondientes. |
 | Canales IPC, argumentos, metadatos, progreso o errores | Mantener sincronizados `renderer.js`, `preload.js`, `main.js` y, cuando corresponda, el protocolo de `worker.js` y la salida del parser. Una modificación en un extremo del contrato afecta a los demás. |
 | Retención de datos, solicitudes de filas o ciclo de vida del worker | `worker.js` y `main.js`; revisar también la caché y el renderizado en `renderer.js`. El worker conserva las filas hasta una nueva carga o su terminación. |
+| Editor, tablas, modales o expresiones de Lógicas | `logic-view.js` y `styles.css`; revisar el montaje y estado de sesión en `renderer.js` y los flujos de interfaz en `test/fixtures/ui-runner.cjs`. |
+| Formato, validación o compatibilidad de Lógicas | `logic-model.js` y `test/logic-model.test.js`; mantener coherentes el editor, la importación/exportación, la versión y este mapa. Revisar `main.js`, `preload.js` y `test/fixtures/logic-ipc-runner.cjs` si cambian los diálogos o el intercambio de archivos. |
 | Aspecto, controles o estructura de la ventana | `index.html`, `styles.css`, `renderer.js` y `main.js`: mantener coherentes los identificadores, las secciones y el overlay nativo. La CSP y la fuente local de iconos están en `index.html`. |
 | Tamaño de celdas, scroll o virtualización | `renderer.js` y `styles.css`. Mantener sincronizados `ROW_H` y `--row-h`, `IDX_W` y el ancho de `.cell.idx`, y `COL_W` y el ancho de `.cell`; afectan al cálculo de posiciones y al dibujo. Revisar también el tamaño de bloque y la caché al cambiar las consultas de filas. |
 | Dependencias o comandos | `package.json` y `package-lock.json`; revisar los consumidores de la dependencia y los comandos documentados. ExcelJS lo usa el parser y las pruebas; Electron y Electron Forge controlan ejecución y distribución. |

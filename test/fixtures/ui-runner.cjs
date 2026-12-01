@@ -86,51 +86,116 @@ app.whenReady().then(async () => {
     assert.equal(await evaluate('document.querySelector("#search").disabled'), false);
 
     await evaluate('document.querySelector(\'[data-section="logic"]\').click()');
+    assert.equal(await evaluate('document.querySelector(".logic-tree-root").textContent'), 'Proyecto');
+    assert.equal(await evaluate('document.querySelectorAll(".logic-actions .icon-button").length'), 3);
     await evaluate('document.querySelector(\'[data-action="create"]\').click()');
-    await evaluate('document.querySelector(\'[data-action="add-groups"]\').click()');
-    assert.equal(await evaluate('document.querySelector(".logic-reference").textContent'), '["Primera"]["A"]');
     await evaluate(`(() => {
-      const column = document.querySelector('[data-kind="groups"][data-field="column"]');
+      const root = document.querySelector('.logic-tree-root');
+      root.focus(); root.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    })()`);
+    assert.equal(await evaluate('document.activeElement.dataset.action'), 'select');
+    await evaluate('document.querySelector(\'[data-action="toggle-tree"]\').click()');
+    assert.equal(await evaluate('document.querySelectorAll(".logic-list-item").length'), 0);
+    await evaluate('document.querySelector(\'[data-action="toggle-tree"]\').click()');
+    assert.equal(await evaluate('document.querySelectorAll(".logic-list-item").length'), 1);
+    await evaluate('document.querySelector(\'[data-action="add-groups"]\').click()');
+    assert.equal(await evaluate('document.querySelector("#logic-dialog").open'), true);
+    assert.equal(await evaluate('document.activeElement.dataset.field'), 'sheet');
+    assert.equal(await evaluate('document.querySelector("#logic-formula").textContent'), 'AGRUPAR POR ["Primera"]["A"]');
+    await evaluate(`(() => {
+      const column = document.querySelector('#logic-dialog [data-field="column"]');
       column.value = 'B con espacio'; column.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
-    assert.equal(await evaluate('document.querySelector(".logic-reference").textContent'), '["Primera"]["B con espacio"]');
+    assert.equal(await evaluate('document.querySelector("#logic-formula").textContent'), 'AGRUPAR POR ["Primera"]["B con espacio"]');
+    await evaluate('document.querySelector("#logic-dialog button[type=submit]").click()');
+    assert.match(await evaluate('document.querySelector(".logic-table tbody").textContent'), /B con espacio/);
+    await evaluate('document.querySelector(\'[data-action="edit-groups"][data-index="0"]\').click()');
+    await evaluate(`(() => {
+      const column = document.querySelector('#logic-dialog [data-field="column"]');
+      column.value = 'C.D'; column.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await evaluate('document.querySelector(\'[data-action="cancel-modal"]\').click()');
+    assert.match(await evaluate('document.querySelector(".logic-table tbody").textContent'), /B con espacio/);
+    await evaluate('document.querySelector(\'[data-action="edit-groups"][data-index="0"]\').click()');
+    await evaluate(`(() => {
+      const column = document.querySelector('#logic-dialog [data-field="column"]');
+      column.value = 'C.D'; column.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await evaluate('document.querySelector("#logic-dialog button[type=submit]").click()');
+    assert.match(await evaluate('document.querySelector(".logic-table tbody").textContent'), /C\.D/);
     await evaluate('document.querySelector(\'[data-action="add-measures"]\').click()');
     await evaluate(`(() => {
-      const measure = document.querySelector('[data-kind="measures"][data-field="operation"]');
+      const measure = document.querySelector('#logic-dialog [data-field="operation"]');
       measure.value = 'sum'; measure.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
+    assert.equal(await evaluate('document.querySelector("#logic-formula").textContent'), 'SUMA(["Primera"]["A"])');
+    await evaluate('document.querySelector("#logic-dialog button[type=submit]").click()');
+    await evaluate('document.querySelector(\'[data-action="edit-measures"][data-index="0"]\').click()');
+    assert.equal(await evaluate('document.querySelector("#logic-formula").textContent'), 'SUMA(["Primera"]["A"])');
+    await evaluate('document.querySelector(\'[data-action="cancel-modal"]\').click()');
     await evaluate('document.querySelector(\'[data-action="add-conditions"]\').click()');
     await evaluate(`(() => {
-      const value = document.querySelector('[data-kind="conditions"][data-field="value"]');
+      const value = document.querySelector('#logic-dialog [data-field="value"]');
       value.value = '001'; value.dispatchEvent(new Event('input', { bubbles: true }));
     })()`);
+    await evaluate('document.querySelector("#logic-dialog button[type=submit]").click()');
     await evaluate('document.querySelector(\'[data-action="add-conditions"]\').click()');
     await evaluate(`(() => {
-      const sheet = document.querySelector('[data-kind="conditions"][data-index="1"][data-field="sheet"]');
+      const sheet = document.querySelector('#logic-dialog [data-field="sheet"]');
       sheet.value = 'Segunda'; sheet.dispatchEvent(new Event('change', { bubbles: true }));
-      const join = document.querySelector('[data-kind="conditions"][data-index="1"][data-field="join"]');
+      const join = document.querySelector('#logic-dialog [data-field="join"]');
       join.value = 'OR'; join.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
+    assert.equal(await evaluate('document.querySelector("#logic-full-formula").textContent'), '["Primera"]["A"] = "001" O ["Segunda"]["Valor"] = ""');
+    await evaluate('document.querySelector("#logic-dialog button[type=submit]").click()');
+    await evaluate('document.querySelector(\'[data-action="edit-conditions"][data-index="0"]\').click()');
+    await evaluate(`(() => {
+      const value = document.querySelector('#logic-dialog [data-field="value"]');
+      value.value = 'descartado'; value.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await evaluate('document.querySelector(\'[data-action="cancel-modal"]\').click()');
+    assert.equal(await evaluate('document.querySelector("#logic-dialog").open'), false);
+    await evaluate('document.querySelector(\'[data-action="edit-conditions"][data-index="1"]\').click()');
+    await evaluate(`(() => {
+      const value = document.querySelector('#logic-dialog [data-field="value"]');
+      value.value = 'aprobado'; value.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await evaluate('document.querySelector("#logic-dialog button[type=submit]").click()');
+    await evaluate('document.querySelector(\'[data-action="add-conditions"]\').click()');
+    assert.match(await evaluate('document.querySelector("#logic-full-formula").textContent'), / O \(.* Y .*\)/);
+    await evaluate('document.querySelector(\'[data-action="cancel-modal"]\').click()');
     await evaluate('document.querySelector(\'[data-action="export-one"]\').click()');
     await waitFor('window.uiTest.exported().length === 1');
     const savedLogic = JSON.parse((await evaluate('window.uiTest.exported()'))[0]);
     assert.equal(savedLogic.kind, 'logic');
-    assert.equal(savedLogic.logics[0].groups[0].column, 'B con espacio');
+    assert.equal(savedLogic.logics[0].groups[0].column, 'C.D');
     assert.equal(savedLogic.logics[0].conditions[0].value, '001');
     assert.equal(savedLogic.logics[0].conditions[1].join, 'OR');
     assert.equal(savedLogic.logics[0].conditions[1].sheet, 'Segunda');
+    assert.equal(savedLogic.logics[0].conditions[1].value, 'aprobado');
+    assert.equal(savedLogic.logics[0].conditions.length, 2);
     assert.equal(savedLogic.logics[0].measures[0].operation, 'sum');
     await evaluate('document.querySelector(\'[data-section="analysis"]\').click()');
     await evaluate('document.querySelector(\'[data-section="logic"]\').click()');
-    assert.equal(await evaluate('document.querySelector(\'[data-kind="conditions"][data-field="value"]\').value'), '001');
+    assert.match(await evaluate('document.querySelectorAll(".logic-table")[1].textContent'), /001/);
     await evaluate(`(() => {
       const doc = JSON.parse(window.uiTest.exported()[0]);
       doc.logics[0].groups[0].sheet = 'Hoja ausente';
+      doc.logics[0].groups.push({ sheet: 'Primera', column: 'Columna ausente' });
       window.uiTest.setImport(JSON.stringify(doc));
       document.querySelector('[data-action="import"]').click();
     })()`);
     await waitFor('document.querySelectorAll(".logic-list-item").length === 2');
     assert.match(await evaluate('document.querySelector(".logic-compatibility").textContent'), /Hoja ausente/);
+    await evaluate('document.querySelector(\'[data-action="edit-groups"][data-index="0"]\').click()');
+    assert.equal(await evaluate('document.querySelector(\'#logic-dialog [data-field="sheet"]\').value'), 'Hoja ausente');
+    assert.equal(await evaluate('document.querySelector(\'#logic-dialog [data-field="column"]\').value'), 'C.D');
+    await evaluate('document.querySelector("#logic-dialog button[type=submit]").click()');
+    assert.match(await evaluate('document.querySelector(".logic-compatibility").textContent'), /Hoja ausente/);
+    await evaluate('document.querySelector(\'[data-action="edit-groups"][data-index="1"]\').click()');
+    assert.equal(await evaluate('document.querySelector(\'#logic-dialog [data-field="column"]\').value'), 'Columna ausente');
+    await evaluate('document.querySelector("#logic-dialog button[type=submit]").click()');
+    assert.match(await evaluate('document.querySelector(".logic-compatibility").textContent'), /Columna ausente/);
     await evaluate('document.querySelector(\'[data-action="export-document"]\').click()');
     await waitFor('window.uiTest.exported().length === 2');
     assert.equal(JSON.parse((await evaluate('window.uiTest.exported()'))[1]).logics.length, 2);
