@@ -1,0 +1,149 @@
+# Mapa del proyecto
+
+Esta guía ayuda a personas y agentes a localizar responsabilidades, seguir el
+flujo de datos y valorar el impacto de un cambio. Describe el código actual:
+MCI Auditor es una aplicación Electron que abre archivos `.xlsx`, valida sus
+hojas y muestra sus filas en una cuadrícula virtualizada.
+
+## Dónde está cada cosa
+
+| Ruta | Responsabilidad |
+| --- | --- |
+| [`README.md`](../README.md) | Introducción y comandos básicos. |
+| [`package.json`](../package.json) | Punto de entrada, scripts y dependencias de ejecución y desarrollo. |
+| [`package-lock.json`](../package-lock.json) | Versiones resueltas del árbol de dependencias de npm. |
+| [`forge.config.js`](../forge.config.js) | Configuración de empaquetado y formatos de distribución de Electron Forge. |
+| [`src/main.js`](../src/main.js) | Ciclo de vida y ventana Electron (incluido el overlay nativo en Windows), diálogo de archivos, manejadores IPC y coordinación del proceso de análisis. |
+| [`src/preload.js`](../src/preload.js) | Puente que expone `window.api` a la interfaz mediante `contextBridge`. |
+| [`src/renderer/index.html`](../src/renderer/index.html) | Estructura persistente, navegación, campo de búsqueda y política de seguridad de contenido. |
+| [`src/renderer/renderer.js`](../src/renderer/renderer.js) | Ciclo de vida de secciones, interacción, carga, pestañas, caché y renderizado virtual de filas. |
+| [`src/renderer/styles.css`](../src/renderer/styles.css) | Apariencia y dimensiones de la interfaz y la cuadrícula. |
+| [`src/worker/worker.js`](../src/worker/worker.js) | Proceso auxiliar: recibe solicitudes, conserva los datos de las hojas y devuelve metadatos o filas. |
+| [`src/worker/excel-parser.js`](../src/worker/excel-parser.js) | Lectura con ExcelJS, validación y conversión de celdas. |
+| [`test/parser.test.js`](../test/parser.test.js) | Pruebas del parser con archivos Excel generados durante las pruebas. |
+| [`test/ui.test.js`](../test/ui.test.js) y [`test/fixtures`](../test/fixtures) | Prueba de navegación y renderizado en Electron con respuestas controladas. |
+| [`.gitignore`](../.gitignore) | Exclusiones de Git, incluidas `node_modules` y `.env`. |
+
+`node_modules` contiene dependencias instaladas, no código fuente del proyecto.
+
+## Arquitectura y flujo de datos
+
+```text
+index.html + styles.css + renderer.js
+            |
+            | window.api (contextBridge)
+            v
+         preload.js
+            | IPC de Electron
+            v
+          main.js ---- diálogo nativo de selección
+            | utilityProcess: mensajes con id
+            v
+       worker/worker.js
+            | parseExcel
+            v
+    worker/excel-parser.js ---- ExcelJS ---- archivo .xlsx
+```
+
+La ventana se crea en `main.js` con aislamiento de contexto, integración de
+Node desactivada y sandbox activado. El renderer accede a las operaciones
+privilegiadas mediante el puente de `preload.js`, no importando módulos de Node.
+
+1. El usuario elige un archivo con el diálogo o lo arrastra a la ventana.
+   `renderer.js` llama a `pickFile()` o a `pathForFile(file)`, respectivamente.
+2. `loadExcel(filePath)` envía `excel:load` al proceso principal. Este comprueba
+   la extensión `.xlsx` y solicita la carga al proceso auxiliar, que se inicia
+   bajo demanda. Cada solicitud lleva un `id` para asociar progreso y respuesta.
+3. El worker llama a `parseExcel` y conserva las hojas resultantes. El parser
+   utiliza el lector streaming de ExcelJS, pero acumula las filas procesadas en
+   memoria; el streaming no implica que la memoria total sea constante.
+4. El worker envía progreso durante el análisis y devuelve al principal los
+   metadatos de cada hoja. El principal devuelve el nombre del archivo y las
+   hojas al renderer, que crea las pestañas y cabeceras.
+5. Al seleccionar una hoja o desplazarse, el renderer solicita bloques de
+   filas mediante `getRows`. El worker devuelve un segmento de las filas
+   almacenadas y el renderer mantiene una caché y dibuja solo el intervalo
+   visible más un margen.
+
+La barra lateral mantiene una sola sección montada: Excel, Análisis o Reportes.
+Las dos últimas son ejemplos y el campo superior aún no ejecuta búsquedas.
+Al salir de Excel se desmonta su DOM, se retiran sus escuchadores, se cancela
+el renderizado programado y se invalida cualquier respuesta pendiente; además,
+se vacía la caché de bloques del renderer. Se conservan el libro en el worker,
+sus metadatos y la hoja seleccionada para volver sin analizarlo de nuevo. Por
+tanto, la memoria de las filas del worker no se libera al cambiar de sección.
+En Windows el overlay de Electron proporciona los controles nativos de ventana;
+en otras plataformas se conserva la barra de título nativa.
+
+### Contratos entre componentes
+
+| Puente / canal | Solicitud y respuesta |
+| --- | --- |
+| `pickFile()` / `excel:pick` | Abre el diálogo nativo; devuelve una ruta o `null` si se cancela. |
+| `pathForFile(file)` | Obtiene en preload la ruta de un archivo arrastrado mediante `webUtils`. |
+| `loadExcel(filePath)` / `excel:load` | Devuelve `{ ok: true, fileName, sheets }` o `{ ok: false, validation, message }`. Cada hoja de `sheets` tiene `{ name, headers, rowCount }`. |
+| `onProgress(callback)` / `excel:progress` | Entrega objetos `{ sheet, rows }`; la notificación final de cada hoja también contiene `done: true`. |
+| `getRows(sheet, start, count)` / `excel:rows` | Recibe el índice de hoja, inicio y cantidad; devuelve un arreglo de filas, cada una un arreglo de valores. |
+
+Entre `main.js` y `worker.js`, las solicitudes `load` y `rows` llevan un `id`.
+El worker responde con el mismo `id` y un tipo `progress`, `loaded`, `rows` o
+`error`. Los errores incluyen `message` y la marca `validation`; si el proceso
+auxiliar termina, el principal rechaza las solicitudes pendientes. El parser
+devuelve `{ sheets: [{ name, headers, rows }] }`; el worker transforma las
+hojas a metadatos para la carga y conserva sus filas para consultas posteriores.
+
+### Reglas del parser
+
+- La primera fila debe existir y contener encabezados de texto no vacíos;
+  se eliminan espacios en los extremos y se rechazan duplicados sin distinguir
+  mayúsculas de minúsculas. Se descartan celdas vacías al final de la cabecera.
+- Se rechazan fórmulas, tanto en encabezados como en datos. No se aceptan hojas
+  vacías ni libros sin hojas.
+- Las filas de datos se ajustan al número de encabezados; se omiten filas sin
+  datos dentro de esas columnas. El parser convierte fechas a ISO, texto
+  enriquecido a texto y ciertos valores especiales a cadenas.
+- El progreso se emite cada 5.000 filas de datos procesadas y al terminar cada
+  hoja. El número de filas mostrado en los metadatos cuenta las filas guardadas.
+
+## Dónde cambiar cada comportamiento
+
+| Cambio deseado | Archivos y efectos a revisar |
+| --- | --- |
+| Validaciones, encabezados, fórmulas o valores de celdas | `excel-parser.js` y `test/parser.test.js`. Si cambia la forma de las filas o errores, revisar también `worker.js`, `main.js`, `preload.js` y `renderer.js`. Actualizar el texto de ayuda en `index.html` y la documentación si cambian las reglas visibles. |
+| Selección, arrastre o formatos admitidos | `renderer.js`, `preload.js` y `main.js`; el filtro del diálogo y la validación de extensión están en `main.js`. El parser y ExcelJS también deben admitir el formato. Actualizar ayuda, documentación y pruebas correspondientes. |
+| Canales IPC, argumentos, metadatos, progreso o errores | Mantener sincronizados `renderer.js`, `preload.js`, `main.js` y, cuando corresponda, el protocolo de `worker.js` y la salida del parser. Una modificación en un extremo del contrato afecta a los demás. |
+| Retención de datos, solicitudes de filas o ciclo de vida del worker | `worker.js` y `main.js`; revisar también la caché y el renderizado en `renderer.js`. El worker conserva las filas hasta una nueva carga o su terminación. |
+| Aspecto, controles o estructura de la ventana | `index.html`, `styles.css`, `renderer.js` y `main.js`: mantener coherentes los identificadores, las secciones y el overlay nativo. La CSP y la fuente local de iconos están en `index.html`. |
+| Tamaño de celdas, scroll o virtualización | `renderer.js` y `styles.css`. Mantener sincronizados `ROW_H` y `--row-h`, `IDX_W` y el ancho de `.cell.idx`, y `COL_W` y el ancho de `.cell`; afectan al cálculo de posiciones y al dibujo. Revisar también el tamaño de bloque y la caché al cambiar las consultas de filas. |
+| Dependencias o comandos | `package.json` y `package-lock.json`; revisar los consumidores de la dependencia y los comandos documentados. ExcelJS lo usa el parser y las pruebas; Electron y Electron Forge controlan ejecución y distribución. |
+| Ventana, empaquetado o instaladores | `main.js`, `package.json` y `forge.config.js`, según el cambio. Forge configura ASAR y los makers Squirrel, ZIP, DEB y RPM; comprobar los formatos y plataformas afectados. |
+
+Al agregar o eliminar una responsabilidad, revisar sus puntos de entrada,
+consumidores, contratos entre procesos, pruebas y documentación. Si se elimina
+un archivo o canal, localizar también todas sus referencias antes de retirarlo.
+
+## Desarrollo y comprobaciones
+
+Desde la raíz del proyecto:
+
+```sh
+npm install
+npm start
+npm test
+npm run package
+npm run make
+```
+
+`npm start` inicia la aplicación con Electron Forge; `npm test` ejecuta las
+pruebas de Node en `test/`; `package` empaqueta y `make` genera distribuibles
+según la configuración de Forge y la plataforma. Las pruebas cubren el parser y
+una ventana Electron con un puente simulado para las transiciones de la interfaz;
+no sustituyen las pruebas de los contratos IPC de extremo a extremo.
+
+## Mantener este mapa
+
+Cuando un cambio altere una responsabilidad, ruta, contrato, dependencia, regla
+de validación o comando, actualizar las secciones afectadas de este documento
+junto con el código. Comprobar los enlaces y contrastar las descripciones con
+la implementación y las pruebas; no presentar comportamiento previsto como si
+ya estuviera implementado.

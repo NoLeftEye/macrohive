@@ -7,13 +7,14 @@
     "start": "electron-forge start",
     "package": "electron-forge package",
     "make": "electron-forge make",
-    "test": "node --test test/"
+    "test": "node --test \"test/*.test.js\""
   },
   "keywords": [],
   "author": "NoLeftEye",
   "license": "MIT",
   "type": "commonjs",
   "dependencies": {
+    "@vscode/codicons": "^0.0.36",
     "exceljs": "^4.4.0"
   },
   "devDependencies": {

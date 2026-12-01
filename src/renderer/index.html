@@ -3,36 +3,33 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>MCI Auditor</title>
+  <link rel="stylesheet" href="../../node_modules/@vscode/codicons/dist/codicon.css" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <header id="topbar" hidden>
-    <span class="title" id="fileName"></span>
-    <!-- Contenido de la topbar pendiente de definir -->
+  <header id="topbar">
+    <span class="app-title">MCI Auditor</span>
+    <input id="search" type="text" aria-label="Búsqueda" placeholder="Buscar o ejecutar una función…" autocomplete="off" />
   </header>
-
-  <main id="welcome">
-    <div id="drop" class="drop">
-      <h1>MCI Auditor</h1>
-      <p>Arrastra un archivo <code>.xlsx</code> aquí o</p>
-      <button id="pick">Abrir archivo…</button>
-      <p class="hint">La primera fila debe contener encabezados y el archivo no debe tener fórmulas.</p>
-      <p id="status" class="status"></p>
-    </div>
-  </main>
-
-  <section id="sheetView" hidden>
-    <div id="grid">
-      <div id="head"></div>
-      <div id="viewport"><div id="spacer"></div><div id="rows"></div></div>
-    </div>
-    <footer id="tabs"></footer>
-  </section>
-
-  <div id="error" class="modal" hidden>
+  <div class="workspace">
+    <nav id="sidebar" aria-label="Secciones">
+      <button class="nav-button active" type="button" data-section="excel" aria-label="Excel" aria-current="page">
+        <span class="codicon codicon-table" aria-hidden="true"></span><span class="tooltip" role="tooltip">Excel</span>
+      </button>
+      <button class="nav-button" type="button" data-section="analysis" aria-label="Análisis">
+        <span class="codicon codicon-graph" aria-hidden="true"></span><span class="tooltip" role="tooltip">Análisis</span>
+      </button>
+      <button class="nav-button" type="button" data-section="reports" aria-label="Reportes">
+        <span class="codicon codicon-file-text" aria-hidden="true"></span><span class="tooltip" role="tooltip">Reportes</span>
+      </button>
+    </nav>
+    <main id="section" aria-label="Contenido"></main>
+  </div>
+  <div id="error" class="modal" hidden role="alertdialog" aria-modal="true" aria-labelledby="errorTitle" aria-describedby="errorMsg">
     <div class="modal-box">
-      <h2>Archivo no válido</h2>
+      <h2 id="errorTitle">Error</h2>
       <p id="errorMsg"></p>
       <button id="errorOk">Aceptar</button>
     </div>

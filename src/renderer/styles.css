@@ -8,9 +8,33 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
 body { display: flex; flex-direction: column; }
 [hidden] { display: none !important; }
 
-#topbar { height: 40px; flex: none; display: flex; align-items: center; padding: 0 12px;
-  background: var(--bg3); border-bottom: 1px solid var(--border); }
-#topbar .title { font-weight: 600; }
+#topbar { height: 40px; flex: none; position: relative; display: flex; align-items: center;
+  padding: 0 12px; background: var(--bg3); border-bottom: 1px solid var(--border);
+  -webkit-app-region: drag; }
+.app-title { font-weight: 600; white-space: nowrap; }
+#search { position: absolute; left: calc(env(titlebar-area-x, 0px) + env(titlebar-area-width, 100%) / 2);
+  transform: translateX(-50%); width: min(40vw, 520px, calc(env(titlebar-area-width, 100vw) - 190px));
+  min-width: 0; height: 26px; padding: 0 10px; border: 1px solid #555;
+  border-radius: 4px; background: #3c3c3c; color: var(--fg); font: inherit;
+  -webkit-app-region: no-drag; }
+#search:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
+.workspace { flex: 1; display: flex; min-height: 0; }
+#sidebar { flex: none; width: 52px; display: flex; flex-direction: column; align-items: stretch;
+  background: #333333; border-right: 1px solid var(--border); z-index: 2; }
+.nav-button { position: relative; height: 48px; padding: 0; border-radius: 0; border-left: 2px solid transparent;
+  background: transparent; color: var(--muted); }
+.nav-button:hover, .nav-button:focus-visible { background: #3c3c3c; color: #fff; }
+.nav-button.active { border-left-color: var(--accent); color: #fff; }
+.nav-button .codicon { font-size: 22px; }
+.tooltip { display: none; position: absolute; left: calc(100% + 8px); top: 50%; transform: translateY(-50%);
+  padding: 6px 9px; color: var(--fg); background: var(--bg3); border: 1px solid #555;
+  border-radius: 3px; white-space: nowrap; box-shadow: 0 2px 6px #0008; font-size: 12px; pointer-events: none; }
+.nav-button:hover .tooltip, .nav-button:focus-visible .tooltip { display: block; }
+#section { flex: 1; min-width: 0; min-height: 0; }
+.excel-section { display: flex; flex-direction: column; }
+.placeholder { padding: 32px; }
+.placeholder h1 { font-size: 20px; font-weight: 400; }
+.placeholder p { color: var(--muted); }
 
 #welcome { flex: 1; display: grid; place-items: center; }
 .drop { text-align: center; padding: 48px 64px; border: 2px dashed var(--border); border-radius: 8px; }
@@ -19,10 +43,13 @@ body { display: flex; flex-direction: column; }
 code { font-family: Consolas, "Courier New", monospace; color: #ce9178; }
 button { background: var(--accent); color: #fff; border: 0; padding: 6px 16px; border-radius: 2px; cursor: pointer; font: inherit; }
 button:hover { background: #1c8ad6; }
+button:disabled { opacity: .6; cursor: default; }
 .hint { color: var(--muted); font-size: 12px; }
 .status { color: #4ec9b0; min-height: 1em; }
 
 #sheetView { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.file-name { flex: none; height: 28px; padding: 6px 10px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; background: var(--bg2); border-bottom: 1px solid var(--border); }
 #grid { flex: 1; display: flex; flex-direction: column; min-height: 0; font-family: Consolas, "Courier New", monospace; }
 #head { flex: none; overflow: hidden; background: var(--bg2); border-bottom: 1px solid var(--border); }
 #viewport { flex: 1; overflow: auto; position: relative; }
@@ -39,8 +66,15 @@ button:hover { background: #1c8ad6; }
 #tabs { flex: none; height: 28px; display: flex; background: var(--accent); color: #fff; overflow-x: auto; }
 .tab { padding: 0 14px; line-height: 28px; cursor: pointer; white-space: nowrap; opacity: .8; }
 .tab.active { background: var(--bg); color: var(--fg); opacity: 1; }
+.tab:hover { background: var(--bg3); }
 
-.modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: grid; place-items: center; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--bg2); }
+::-webkit-scrollbar-thumb { background: #606060; border: 2px solid var(--bg2); border-radius: 5px; }
+::-webkit-scrollbar-thumb:hover { background: #858585; }
+::-webkit-scrollbar-corner { background: var(--bg2); }
+
+.modal { position: fixed; inset: 0; z-index: 3; background: rgba(0,0,0,.6); display: grid; place-items: center; }
 .modal-box { background: var(--bg2); border: 1px solid var(--border); border-top: 3px solid #f14c4c;
   padding: 20px 24px; max-width: 520px; }
 .modal-box h2 { margin: 0 0 12px; font-size: 15px; }
