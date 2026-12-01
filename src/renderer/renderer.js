@@ -6,9 +6,10 @@ const BUFFER = 20;
 const MAX_H = 30_000_000;
 const CHUNK = 200;
 
-const state = { sheets: [], current: 0, fileName: '', status: '', loading: false };
+const state = { sheets: [], current: 0, fileName: '', status: '', loading: false, logics: [], selectedLogic: -1 };
 let activeSection = '';
 let disposeSection = () => {};
+let opening = false;
 
 function showError(msg) {
   $('errorMsg').textContent = msg;
@@ -23,18 +24,27 @@ function updateStatus() {
 }
 
 async function openPath(filePath) {
-  if (state.loading) return;
+  if (state.loading || opening) return;
   if (!/\.xlsx$/i.test(filePath)) {
     showError('Solo se admiten archivos .xlsx.');
     return;
   }
-  state.loading = true;
-  state.sheets = [];
-  state.current = 0;
-  state.fileName = '';
-  state.status = 'Analizando archivo…';
-  if (activeSection === 'excel') showSection('excel', true);
+  opening = true;
   try {
+    if (state.fileName && state.logics.length) {
+      const choice = await window.api.confirmLogicReplacement();
+      if (choice === 'cancel') return;
+      if (choice === 'save' && !await exportLogics(state.logics, 'document')) return;
+      if (choice !== 'save' && choice !== 'discard') throw new Error('No se pudo confirmar el cambio de Excel.');
+      state.logics = [];
+      state.selectedLogic = -1;
+    }
+    state.loading = true;
+    state.sheets = [];
+    state.current = 0;
+    state.fileName = '';
+    state.status = 'Analizando archivo…';
+    if (activeSection === 'excel' || activeSection === 'logic') showSection(activeSection, true);
     const res = await window.api.loadExcel(filePath);
     if (!res.ok) {
       showError(res.message);
@@ -47,8 +57,14 @@ async function openPath(filePath) {
   } finally {
     state.loading = false;
     state.status = '';
-    if (activeSection === 'excel') showSection('excel', true);
+    opening = false;
+    if (activeSection === 'excel' || activeSection === 'logic') showSection(activeSection, true);
   }
+}
+
+async function exportLogics(logics, kind) {
+  const document = LogicModel.makeDocument(logics, kind);
+  return window.api.exportLogics(JSON.stringify(document, null, 2));
 }
 
 window.api.onProgress((p) => {
@@ -71,6 +87,8 @@ function showSection(name, force = false) {
   });
   if (name === 'excel') {
     disposeSection = mountExcel(section);
+  } else if (name === 'logic') {
+    disposeSection = mountLogic(section, state, { showError, exportLogics });
   } else {
     const title = document.createElement('h1');
     title.textContent = name === 'analysis' ? 'Análisis' : 'Reportes';

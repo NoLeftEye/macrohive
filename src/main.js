@@ -1,4 +1,5 @@
 const { app, BrowserWindow, dialog, ipcMain, utilityProcess } = require('electron');
+const fs = require('fs/promises');
 const path = require('path');
 
 let win = null;
@@ -78,6 +79,46 @@ ipcMain.handle('excel:load', async (event, filePath) => {
 ipcMain.handle('excel:rows', async (_e, { sheet, start, count }) => {
   const res = await request({ type: 'rows', sheet, start, count });
   return res.rows;
+});
+
+const MAX_LOGIC_BYTES = 10 * 1024 * 1024;
+ipcMain.handle('logic:import', async () => {
+  const result = await dialog.showOpenDialog(win, {
+    properties: ['openFile'],
+    filters: [{ name: 'Documento lógico', extensions: ['json'] }],
+  });
+  if (result.canceled) return null;
+  const file = result.filePaths[0];
+  if ((await fs.stat(file)).size > MAX_LOGIC_BYTES) throw new Error('El documento lógico supera los 10 MB.');
+  const text = await fs.readFile(file, 'utf8');
+  if (Buffer.byteLength(text, 'utf8') > MAX_LOGIC_BYTES) throw new Error('El documento lógico supera los 10 MB.');
+  return text;
+});
+
+ipcMain.handle('logic:export', async (_event, text) => {
+  if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > MAX_LOGIC_BYTES) {
+    throw new Error('El documento lógico no es válido o supera los 10 MB.');
+  }
+  const result = await dialog.showSaveDialog(win, {
+    defaultPath: 'logicas.json',
+    filters: [{ name: 'Documento lógico', extensions: ['json'] }],
+  });
+  if (result.canceled || !result.filePath) return false;
+  await fs.writeFile(result.filePath, text, 'utf8');
+  return true;
+});
+
+ipcMain.handle('logic:confirm-replace', async () => {
+  const result = await dialog.showMessageBox(win, {
+    type: 'question',
+    message: '¿Deseas guardar las lógicas antes de cambiar de Excel?',
+    detail: 'Al cambiar de archivo se iniciará un conjunto de lógicas vacío.',
+    buttons: ['Guardar documento', 'Descartar', 'Cancelar'],
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true,
+  });
+  return ['save', 'discard', 'cancel'][result.response];
 });
 
 app.whenReady().then(createWindow);

@@ -17,11 +17,14 @@ hojas y muestra sus filas en una cuadrícula virtualizada.
 | [`src/preload.js`](../src/preload.js) | Puente que expone `window.api` a la interfaz mediante `contextBridge`. |
 | [`src/renderer/index.html`](../src/renderer/index.html) | Estructura persistente, navegación, campo de búsqueda y política de seguridad de contenido. |
 | [`src/renderer/renderer.js`](../src/renderer/renderer.js) | Ciclo de vida de secciones, interacción, carga, pestañas, caché y renderizado virtual de filas. |
+| [`src/renderer/logic-model.js`](../src/renderer/logic-model.js) | Contrato y validación de documentos lógicos, referencias y compatibilidad con metadatos de Excel. |
+| [`src/renderer/logic-view.js`](../src/renderer/logic-view.js) | Editor de lógicas y ciclo de vida de su interfaz. |
 | [`src/renderer/styles.css`](../src/renderer/styles.css) | Apariencia y dimensiones de la interfaz y la cuadrícula. |
 | [`src/worker/worker.js`](../src/worker/worker.js) | Proceso auxiliar: recibe solicitudes, conserva los datos de las hojas y devuelve metadatos o filas. |
 | [`src/worker/excel-parser.js`](../src/worker/excel-parser.js) | Lectura con ExcelJS, validación y conversión de celdas. |
 | [`test/parser.test.js`](../test/parser.test.js) | Pruebas del parser con archivos Excel generados durante las pruebas. |
-| [`test/ui.test.js`](../test/ui.test.js) y [`test/fixtures`](../test/fixtures) | Prueba de navegación y renderizado en Electron con respuestas controladas. |
+| [`test/logic-model.test.js`](../test/logic-model.test.js) | Pruebas del formato lógico y compatibilidad de referencias. |
+| [`test/ui.test.js`](../test/ui.test.js) y [`test/fixtures`](../test/fixtures) | Pruebas de interfaz Electron y de importación/exportación mediante IPC. |
 | [`.gitignore`](../.gitignore) | Exclusiones de Git, incluidas `node_modules` y `.env`. |
 
 `node_modules` contiene dependencias instaladas, no código fuente del proyecto.
@@ -65,8 +68,8 @@ privilegiadas mediante el puente de `preload.js`, no importando módulos de Node
    almacenadas y el renderer mantiene una caché y dibuja solo el intervalo
    visible más un margen.
 
-La barra lateral mantiene una sola sección montada: Excel, Análisis o Reportes.
-Las dos últimas son ejemplos y el campo superior aún no ejecuta búsquedas.
+La barra lateral mantiene una sola sección montada: Excel, Lógicas, Análisis o
+Reportes. Las dos últimas son ejemplos y el campo superior aún no ejecuta búsquedas.
 Al salir de Excel se desmonta su DOM, se retiran sus escuchadores, se cancela
 el renderizado programado y se invalida cualquier respuesta pendiente; además,
 se vacía la caché de bloques del renderer. Se conservan el libro en el worker,
@@ -74,6 +77,43 @@ sus metadatos y la hoja seleccionada para volver sin analizarlo de nuevo. Por
 tanto, la memoria de las filas del worker no se libera al cambiar de sección.
 En Windows el overlay de Electron proporciona los controles nativos de ventana;
 en otras plataformas se conserva la barra de título nativa.
+
+### Lógicas
+
+Las lógicas son planos en memoria, no resultados. Cada una tiene un nombre y
+listas de agrupaciones, medidas y condiciones. Una referencia guarda por
+separado los nombres exactos de hoja y columna; la interfaz los representa como
+`["Hoja"]["Columna"]`, escapando comillas y caracteres especiales. Las
+agrupaciones indican columnas para valores únicos; las medidas disponibles son
+conteo por hoja, suma, promedio, mínimo y máximo. Las condiciones usan `=`,
+`!=`, `>`, `<`, `>=` o `<=`; la primera inicia la expresión y las restantes
+se unen con Y/O. Y tiene precedencia sobre O. El valor se conserva literalmente
+como texto, sin evaluación ni conversión de tipos en esta etapa.
+
+El formato JSON contiene `format: "mci-auditor-logic"`, `version: 1`,
+`kind: "logic" | "document"` y un arreglo `logics`. Los campos de cada lógica
+son `name`, `groups`, `measures` y `conditions`; los elementos usan `sheet` y
+`column` separados. Una medida de conteo usa `operation: "count"` y `column`
+vacía; las demás usan `sum`, `average`, `min` o `max`. Cada condición incluye
+`operator`, `value` y `join` (`AND` o `OR`); el conector de la primera se
+ignora. La importación valida estructura y versión antes de añadir lógicas,
+sin reemplazar las existentes. Los archivos se limitan a 10 MB.
+
+La compatibilidad comprueba nombres exactos de hojas y columnas contra los
+metadatos cargados. Las referencias faltantes se indican, pero no se descarta
+la lógica: puede exportarse o corregirse. La comprobación no valida tipos,
+valores ni la forma de combinar hojas. Al cambiar de Excel se ofrece guardar
+todo el documento o descartarlo; cancelar el diálogo o el guardado conserva el
+Excel y las lógicas actuales. Una carga inicial permite importar primero un
+documento lógico y comprobarlo cuando se abre el Excel.
+
+**TODO para Análisis y estructuración:** definir inferencia y conversiones de
+tipos a partir de los valores de Excel, el tratamiento de vacíos y comparaciones,
+las medidas sobre datos no numéricos y la semántica de combinación de referencias
+de distintas hojas. No se deben interpretar referencias entre hojas como una
+unión implícita: aún no se ha definido cómo relacionar sus filas. Implementar
+la ejecución fuera del hilo de UI cuando se procese el libro; este editor solo
+usa metadatos y no necesita otro proceso.
 
 ### Contratos entre componentes
 
@@ -84,6 +124,9 @@ en otras plataformas se conserva la barra de título nativa.
 | `loadExcel(filePath)` / `excel:load` | Devuelve `{ ok: true, fileName, sheets }` o `{ ok: false, validation, message }`. Cada hoja de `sheets` tiene `{ name, headers, rowCount }`. |
 | `onProgress(callback)` / `excel:progress` | Entrega objetos `{ sheet, rows }`; la notificación final de cada hoja también contiene `done: true`. |
 | `getRows(sheet, start, count)` / `excel:rows` | Recibe el índice de hoja, inicio y cantidad; devuelve un arreglo de filas, cada una un arreglo de valores. |
+| `importLogics()` / `logic:import` | Diálogo nativo y lectura UTF-8 de JSON; devuelve texto o `null` si se cancela. |
+| `exportLogics(text)` / `logic:export` | Diálogo nativo y escritura UTF-8; devuelve `true` si guardó o `false` si se canceló. |
+| `confirmLogicReplacement()` / `logic:confirm-replace` | Devuelve `save`, `discard` o `cancel` antes de reemplazar un Excel con lógicas. |
 
 Entre `main.js` y `worker.js`, las solicitudes `load` y `rows` llevan un `id`.
 El worker responde con el mismo `id` y un tipo `progress`, `loaded`, `rows` o
@@ -136,9 +179,9 @@ npm run make
 
 `npm start` inicia la aplicación con Electron Forge; `npm test` ejecuta las
 pruebas de Node en `test/`; `package` empaqueta y `make` genera distribuibles
-según la configuración de Forge y la plataforma. Las pruebas cubren el parser y
-una ventana Electron con un puente simulado para las transiciones de la interfaz;
-no sustituyen las pruebas de los contratos IPC de extremo a extremo.
+según la configuración de Forge y la plataforma. Las pruebas cubren el parser,
+el formato de lógicas, transiciones de interfaz con un puente simulado y la
+importación/exportación con IPC y archivos reales.
 
 ## Mantener este mapa
 

@@ -1,0 +1,58 @@
+const { app, dialog } = require('electron');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mci-logic-test-'));
+const file = path.join(directory, 'logicas.json');
+dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
+dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+
+app.on('browser-window-created', (_event, win) => {
+  win.hide();
+  win.webContents.once('did-finish-load', async () => {
+    const evaluate = (code) => win.webContents.executeJavaScript(code);
+    const waitFor = async (condition) => {
+      for (let i = 0; i < 100; i++) {
+        if (await condition()) return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      throw new Error('La operación de archivo no terminó.');
+    };
+    let result = 0;
+    try {
+      await evaluate(`(() => {
+        document.querySelector('[data-section="logic"]').click();
+        document.querySelector('[data-action="create"]').click();
+        document.querySelector('[data-action="export-one"]').click();
+      })()`);
+      await waitFor(() => fs.existsSync(file) && fs.readFileSync(file, 'utf8').trimEnd().endsWith('\n}'));
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+      assert.equal(saved.format, 'mci-auditor-logic');
+      assert.equal(saved.kind, 'logic');
+      assert.equal(saved.logics[0].name, 'Lógica 1');
+      await evaluate('document.querySelector(\'[data-action="import"]\').click()');
+      await waitFor(async () => await evaluate('document.querySelectorAll(".logic-list-item").length') === 2);
+      fs.writeFileSync(file, 'contenido inválido');
+      await evaluate('document.querySelector(\'[data-action="import"]\').click()');
+      await waitFor(async () => await evaluate('!document.querySelector("#error").hidden'));
+      assert.match(await evaluate('document.querySelector("#errorMsg").textContent'), /JSON válido/);
+      assert.equal(await evaluate('document.querySelectorAll(".logic-list-item").length'), 2);
+      await evaluate('document.querySelector("#errorOk").click()');
+      fs.truncateSync(file, 10 * 1024 * 1024 + 1);
+      await evaluate('document.querySelector(\'[data-action="import"]\').click()');
+      await waitFor(async () => await evaluate('!document.querySelector("#error").hidden'));
+      assert.match(await evaluate('document.querySelector("#errorMsg").textContent'), /10 MB/);
+    } catch (error) {
+      console.error(error);
+      result = 1;
+    } finally {
+      if (fs.existsSync(file)) fs.unlinkSync(file);
+      fs.rmdirSync(directory);
+      app.exit(result);
+    }
+  });
+});
+
+require('../../src/main');

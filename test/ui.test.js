@@ -2,9 +2,9 @@ const test = require('node:test');
 const { execFile } = require('node:child_process');
 const path = require('node:path');
 
-test('desmonta y restaura secciones durante cargas y renderizados', async () => {
+async function runElectronFixture(name) {
   const electron = require('electron');
-  const runner = path.join(__dirname, 'fixtures', 'ui-runner.cjs');
+  const runner = path.join(__dirname, 'fixtures', name);
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
   await new Promise((resolve, reject) => {
@@ -13,4 +13,12 @@ test('desmonta y restaura secciones durante cargas y renderizados', async () => 
       else resolve();
     });
   });
+}
+
+test('desmonta y restaura secciones durante cargas y renderizados', async () => {
+  await runElectronFixture('ui-runner.cjs');
+});
+
+test('importa y exporta lógicas mediante IPC y archivos reales', async () => {
+  await runElectronFixture('logic-ipc-runner.cjs');
 });
