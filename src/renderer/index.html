@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'" />
+  <title>MCI Auditor</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header id="topbar" hidden>
+    <span class="title" id="fileName"></span>
+    <!-- Contenido de la topbar pendiente de definir -->
+  </header>
+
+  <main id="welcome">
+    <div id="drop" class="drop">
+      <h1>MCI Auditor</h1>
+      <p>Arrastra un archivo <code>.xlsx</code> aquí o</p>
+      <button id="pick">Abrir archivo…</button>
+      <p class="hint">La primera fila debe contener encabezados y el archivo no debe tener fórmulas.</p>
+      <p id="status" class="status"></p>
+    </div>
+  </main>
+
+  <section id="sheetView" hidden>
+    <div id="grid">
+      <div id="head"></div>
+      <div id="viewport"><div id="spacer"></div><div id="rows"></div></div>
+    </div>
+    <footer id="tabs"></footer>
+  </section>
+
+  <div id="error" class="modal" hidden>
+    <div class="modal-box">
+      <h2>Archivo no válido</h2>
+      <p id="errorMsg"></p>
+      <button id="errorOk">Aceptar</button>
+    </div>
+  </div>
+  <script src="renderer.js"></script>
+</body>
+</html>

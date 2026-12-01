@@ -1,0 +1,28 @@
+{
+  "name": "mci-auditor",
+  "version": "0.1.0",
+  "description": "Analizador de archivos Excel",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron-forge start",
+    "package": "electron-forge package",
+    "make": "electron-forge make",
+    "test": "node --test test/"
+  },
+  "keywords": [],
+  "author": "NoLeftEye",
+  "license": "MIT",
+  "type": "commonjs",
+  "dependencies": {
+    "exceljs": "^4.4.0"
+  },
+  "devDependencies": {
+    "@electron-forge/cli": "^8.0.1",
+    "@electron-forge/maker-deb": "^8.0.1",
+    "@electron-forge/maker-rpm": "^8.0.1",
+    "@electron-forge/maker-squirrel": "^8.0.1",
+    "@electron-forge/maker-zip": "^8.0.1",
+    "electron": "^45.5.0"
+  },
+  "productName": "MCI Auditor"
+}
