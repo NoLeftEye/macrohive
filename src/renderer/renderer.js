@@ -145,10 +145,31 @@ function mountExcel(section) {
           <div id="head"></div>
           <div id="viewport"><div id="spacer"></div><div id="rows"></div></div>
         </div>
-        <footer id="tabs" aria-label="Hojas"></footer>
+        <footer id="statusbar">
+          <button id="tabsPrev" class="tabs-nav" type="button" aria-label="Hojas anteriores" hidden>
+            <span class="codicon codicon-chevron-left" aria-hidden="true"></span></button>
+          <div id="tabs" aria-label="Hojas"></div>
+          <button id="tabsNext" class="tabs-nav" type="button" aria-label="Hojas siguientes" hidden>
+            <span class="codicon codicon-chevron-right" aria-hidden="true"></span></button>
+          <div id="summary" aria-label="Resumen del archivo">
+            <span class="summary-item" id="sumRows" title="Filas de la hoja activa"><span class="codicon codicon-list-flat" aria-hidden="true"></span><span class="v"></span></span>
+            <span class="summary-item" id="sumCols" title="Columnas de la hoja activa"><span class="codicon codicon-split-horizontal" aria-hidden="true"></span><span class="v"></span></span>
+            <span class="summary-item" id="sumLogics" title="Lógicas cargadas"><span class="codicon codicon-symbol-operator" aria-hidden="true"></span><span class="v"></span></span>
+          </div>
+        </footer>
       </div>`;
     $('fileName').textContent = state.fileName;
     const tabs = $('tabs');
+    const updateTabsNav = () => {
+      const overflow = tabs.scrollWidth > tabs.clientWidth + 1;
+      $('tabsPrev').hidden = $('tabsNext').hidden = !overflow;
+    };
+    const scrollTabs = (dir) => tabs.scrollBy({ left: dir * Math.max(80, tabs.clientWidth * 0.6), behavior: 'smooth' });
+    $('tabsPrev').addEventListener('click', () => scrollTabs(-1), { signal });
+    $('tabsNext').addEventListener('click', () => scrollTabs(1), { signal });
+    const tabsObserver = new ResizeObserver(updateTabsNav);
+    tabsObserver.observe(tabs);
+    signal.addEventListener('abort', () => tabsObserver.disconnect());
     tabs.replaceChildren(...state.sheets.map((sheet, index) => {
       const tab = document.createElement('button');
       tab.type = 'button';
@@ -196,6 +217,10 @@ function mountExcel(section) {
       tab.setAttribute('aria-pressed', String(i === index));
     });
     const sheet = state.sheets[index];
+    $('tabs').children[index]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    $('sumRows').lastElementChild.textContent = `${sheet.rowCount.toLocaleString()} filas`;
+    $('sumCols').lastElementChild.textContent = `${sheet.headers.length.toLocaleString()} columnas`;
+    $('sumLogics').lastElementChild.textContent = `${state.logics.length.toLocaleString()} lógicas`;
     const width = IDX_W + sheet.headers.length * COL_W;
     const head = document.createElement('div');
     head.className = 'row';
