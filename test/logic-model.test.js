@@ -47,3 +47,14 @@ test('rechaza documentos y condiciones inválidos antes de importar', () => {
   })), /condición inválida/);
   assert.throws(() => model.makeDocument([example(), example()], 'logic'), /documento lógico/);
 });
+
+test('exige nombres únicos normalizados y encuentra un nombre disponible', () => {
+  const first = example();
+  const duplicate = { ...example(), name: ' resumen ' };
+  assert.throws(() => model.validateNames([first, duplicate]), /Ya existe/);
+  assert.throws(() => model.parseDocument(JSON.stringify({
+    format: 'mci-auditor-logic', version: 1, kind: 'document', logics: [first, duplicate],
+  })), /Ya existe/);
+  assert.throws(() => model.validateNames([{ name: '  ' }]), /vacío/);
+  assert.equal(model.availableName([{ name: 'Lógica 1' }, { name: 'lógica 3' }]), 'Lógica 2');
+});

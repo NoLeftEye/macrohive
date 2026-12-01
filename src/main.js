@@ -81,6 +81,26 @@ ipcMain.handle('excel:rows', async (_e, { sheet, start, count }) => {
   return res.rows;
 });
 
+ipcMain.handle('report:create', async (_event, logic) => {
+  const res = await request({ type: 'report', logic });
+  return { reportId: res.reportId, sheets: res.sheets };
+});
+
+ipcMain.handle('report:entries', async (_event, { reportId, sheet, start, count }) => {
+  const res = await request({ type: 'report-entries', reportId, sheet, start, count });
+  return res.entries;
+});
+
+ipcMain.handle('report:summary', async (_event, { reportId, sheet, start, count }) => {
+  const res = await request({ type: 'report-summary', reportId, sheet, start, count });
+  return res.entries;
+});
+
+ipcMain.handle('report:toggle', async (_event, { reportId, sheet, groupId }) => {
+  const res = await request({ type: 'report-toggle', reportId, sheet, groupId });
+  return res.visibleCount;
+});
+
 const MAX_LOGIC_BYTES = 10 * 1024 * 1024;
 ipcMain.handle('logic:import', async () => {
   const result = await dialog.showOpenDialog(win, {

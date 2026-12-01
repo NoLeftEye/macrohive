@@ -185,7 +185,80 @@ app.whenReady().then(async () => {
       window.uiTest.setImport(JSON.stringify(doc));
       document.querySelector('[data-action="import"]').click();
     })()`);
+    await waitFor('!document.querySelector("#error").hidden');
+    assert.match(await evaluate('document.querySelector("#errorMsg").textContent'), /Ya existe/);
+    assert.equal(await evaluate('document.querySelectorAll(".logic-list-item").length'), 1);
+    await evaluate(`(() => {
+      document.querySelector('#errorOk').click();
+      const doc = JSON.parse(window.uiTest.exported()[0]);
+      doc.logics[0].name = 'Importada';
+      doc.logics[0].groups[0].sheet = 'Hoja ausente';
+      doc.logics[0].groups.push({ sheet: 'Primera', column: 'Columna ausente' });
+      window.uiTest.setImport(JSON.stringify(doc));
+      document.querySelector('[data-action="import"]').click();
+    })()`);
     await waitFor('document.querySelectorAll(".logic-list-item").length === 2');
+    await evaluate(`(() => {
+      const input = document.querySelector('[data-field="name"]');
+      input.value = ' LÓGICA 1 '; input.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    assert.match(await evaluate('document.querySelector("#errorMsg").textContent'), /Ya existe/);
+    assert.equal(await evaluate('document.querySelector(\'[data-field="name"]\').value'), 'Importada');
+    await evaluate('document.querySelector("#errorOk").click()');
+    await evaluate(`(() => {
+      document.querySelector('[data-section="reports"]').click();
+      document.querySelectorAll('[data-action="select-report"]')[0].click();
+      document.querySelectorAll('[data-action="select-report"]')[1].click();
+    })()`);
+    await waitFor('window.uiTest.reportCalls() === 2');
+    await evaluate('window.uiTest.finishReport(1)');
+    await waitFor('!!document.querySelector(".report-sheet")');
+    assert.equal(await evaluate('document.querySelector(".report-sheet h2").textContent'), 'Importada');
+    assert.equal(await evaluate('document.querySelector(\'[data-view="summary"]\').getAttribute("aria-pressed")'), 'true');
+    assert.equal(await evaluate('document.querySelector(".report-head").textContent'), 'Valor');
+    await waitFor('document.querySelectorAll(".report-rows .row").length > 0');
+    assert.ok(await evaluate('document.querySelectorAll(".report-rows .row").length') < 100);
+    assert.equal(await evaluate('document.querySelector(".report-content").scrollHeight === document.querySelector(".report-content").clientHeight'), true);
+    assert.equal(await evaluate('document.querySelector(".report-sheet").scrollHeight === document.querySelector(".report-sheet").clientHeight'), true);
+    assert.equal(await evaluate('document.querySelector(".report-viewport").scrollHeight > document.querySelector(".report-viewport").clientHeight'), true);
+    assert.ok(await evaluate('document.querySelector(".report-content").getBoundingClientRect().bottom - document.querySelector(".report-viewport").getBoundingClientRect().bottom') <= 16);
+    {
+      const sizes = await evaluate(`(() => {
+        const content = document.querySelector('.report-content');
+        const viewport = document.querySelector('.report-viewport');
+        return { viewport: viewport.clientHeight, section: document.querySelector('#section').clientHeight,
+          content: content.clientHeight, sheet: document.querySelector('.report-sheet').clientHeight };
+      })()`);
+      assert.ok(sizes.viewport > sizes.section / 2, JSON.stringify(sizes));
+    }
+    win.setSize(650, 450);
+    await waitFor('window.innerWidth <= 650');
+    assert.equal(await evaluate('document.querySelector(".report-content").scrollHeight === document.querySelector(".report-content").clientHeight'), true);
+    assert.ok(await evaluate('document.querySelector(".report-content").getBoundingClientRect().bottom - document.querySelector(".report-viewport").getBoundingClientRect().bottom') <= 16);
+    {
+      const sizes = await evaluate(`(() => ({
+        viewport: document.querySelector('.report-viewport').clientHeight,
+        section: document.querySelector('#section').clientHeight,
+        sheet: document.querySelector('.report-sheet').clientHeight,
+      }))()`);
+      assert.ok(sizes.viewport > sizes.section / 2, JSON.stringify(sizes));
+    }
+    await evaluate('document.querySelector(\'[data-view="detail"]\').click()');
+    await waitFor('!!document.querySelector(".report-rows .idx")');
+    assert.equal(await evaluate('document.querySelector(\'[data-view="detail"]\').getAttribute("aria-pressed")'), 'true');
+    assert.equal(await evaluate('document.querySelector(".report-content").scrollHeight === document.querySelector(".report-content").clientHeight'), true);
+    await evaluate('document.querySelector(".report-viewport").scrollTop = 5000');
+    await waitFor('Number(document.querySelector(".report-rows .idx").textContent) > 100');
+    win.setSize(900, 600);
+    await evaluate('window.uiTest.finishReport(0)');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(await evaluate('document.querySelector(".report-sheet h2").textContent'), 'Importada');
+    await evaluate(`(() => {
+      document.querySelectorAll('[data-action="select-report"]')[0].click();
+      document.querySelector('[data-section="logic"]').click();
+      window.uiTest.finishReport(2);
+    })()`);
+    assert.equal(await evaluate('!!document.querySelector(".report-sheet")'), false);
     assert.match(await evaluate('document.querySelector(".logic-compatibility").textContent'), /Hoja ausente/);
     await evaluate('document.querySelector(\'[data-action="edit-groups"][data-index="0"]\').click()');
     assert.equal(await evaluate('document.querySelector(\'#logic-dialog [data-field="sheet"]\').value'), 'Hoja ausente');

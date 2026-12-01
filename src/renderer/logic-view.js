@@ -392,7 +392,7 @@ function mountLogic(section, state, { showError, exportLogics }) {
       } else if (command === 'toggle-tree') {
         treeExpanded = !treeExpanded;
       } else if (command === 'create') {
-        state.logics.push({ name: `Lógica ${state.logics.length + 1}`, groups: [], measures: [], conditions: [] });
+        state.logics.push({ name: LogicModel.availableName(state.logics), groups: [], measures: [], conditions: [] });
         state.selectedLogic = state.logics.length - 1;
         treeExpanded = true;
       } else if (command === 'select') {
@@ -406,6 +406,7 @@ function mountLogic(section, state, { showError, exportLogics }) {
         if (text === null) return;
         const imported = LogicModel.parseDocument(text);
         if (!imported.length) throw new Error('El documento no contiene lógicas.');
+        LogicModel.validateNames([...state.logics, ...imported]);
         state.selectedLogic = state.logics.length;
         state.logics.push(...imported);
         treeExpanded = true;
@@ -435,12 +436,20 @@ function mountLogic(section, state, { showError, exportLogics }) {
     }
   }, { signal });
 
-  section.addEventListener('input', (event) => {
+  section.addEventListener('change', (event) => {
     const control = event.target;
     if (!(control instanceof HTMLInputElement) || dialog.contains(control)) return;
     if (selected() && control.dataset.field === 'name') {
-      selected().name = control.value;
-      renderList();
+      const logic = selected();
+      try {
+        LogicModel.validateNames(state.logics.map((item) => item === logic ? { name: control.value } : item));
+        logic.name = control.value.trim();
+        control.value = logic.name;
+        renderList();
+      } catch (error) {
+        control.value = logic.name;
+        showError(error.message);
+      }
     }
   }, { signal });
 

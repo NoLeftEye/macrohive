@@ -33,6 +33,13 @@ app.on('browser-window-created', (_event, win) => {
       assert.equal(saved.kind, 'logic');
       assert.equal(saved.logics[0].name, 'Lógica 1');
       await evaluate('document.querySelector(\'[data-action="import"]\').click()');
+      await waitFor(async () => await evaluate('!document.querySelector("#error").hidden'));
+      assert.match(await evaluate('document.querySelector("#errorMsg").textContent'), /Ya existe/);
+      assert.equal(await evaluate('document.querySelectorAll(".logic-list-item").length'), 1);
+      await evaluate('document.querySelector("#errorOk").click()');
+      saved.logics[0].name = 'Lógica importada';
+      fs.writeFileSync(file, JSON.stringify(saved));
+      await evaluate('document.querySelector(\'[data-action="import"]\').click()');
       await waitFor(async () => await evaluate('document.querySelectorAll(".logic-list-item").length') === 2);
       fs.writeFileSync(file, 'contenido inválido');
       await evaluate('document.querySelector(\'[data-action="import"]\').click()');

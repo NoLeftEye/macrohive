@@ -10,6 +10,7 @@ hojas y muestra sus filas en una cuadrícula virtualizada.
 | Ruta | Responsabilidad |
 | --- | --- |
 | [`README.md`](../README.md) | Introducción y comandos básicos. |
+| [`doc/issues.md`](issues.md) | Fallos observados, reproducción y pistas de investigación. |
 | [`package.json`](../package.json) | Punto de entrada, scripts y dependencias de ejecución y desarrollo. |
 | [`package-lock.json`](../package-lock.json) | Versiones resueltas del árbol de dependencias de npm. |
 | [`forge.config.js`](../forge.config.js) | Configuración de empaquetado y formatos de distribución de Electron Forge. |
@@ -19,11 +20,14 @@ hojas y muestra sus filas en una cuadrícula virtualizada.
 | [`src/renderer/renderer.js`](../src/renderer/renderer.js) | Ciclo de vida de secciones, interacción, carga, pestañas, caché y renderizado virtual de filas. |
 | [`src/renderer/logic-model.js`](../src/renderer/logic-model.js) | Contrato y validación de documentos lógicos, referencias y compatibilidad con metadatos de Excel. |
 | [`src/renderer/logic-view.js`](../src/renderer/logic-view.js) | Editor de lógicas y ciclo de vida de su interfaz. |
+| [`src/renderer/report-view.js`](../src/renderer/report-view.js) | Árbol de reportes y presentación virtualizada de resultados por hoja. |
 | [`src/renderer/styles.css`](../src/renderer/styles.css) | Apariencia y dimensiones de la interfaz y la cuadrícula. |
 | [`src/worker/worker.js`](../src/worker/worker.js) | Proceso auxiliar: recibe solicitudes, conserva los datos de las hojas y devuelve metadatos o filas. |
+| [`src/worker/report-engine.js`](../src/worker/report-engine.js) | Evaluación de filtros, agrupaciones, medidas y consulta acotada de resultados. |
 | [`src/worker/excel-parser.js`](../src/worker/excel-parser.js) | Lectura con ExcelJS, validación y conversión de celdas. |
 | [`test/parser.test.js`](../test/parser.test.js) | Pruebas del parser con archivos Excel generados durante las pruebas. |
 | [`test/logic-model.test.js`](../test/logic-model.test.js) | Pruebas del formato lógico y compatibilidad de referencias. |
+| [`test/report-engine.test.js`](../test/report-engine.test.js) | Pruebas del cálculo y navegación de resultados de reportes. |
 | [`test/ui.test.js`](../test/ui.test.js) y [`test/fixtures`](../test/fixtures) | Pruebas de interfaz Electron y de importación/exportación mediante IPC. |
 | [`.gitignore`](../.gitignore) | Exclusiones de Git, incluidas `node_modules` y `.env`. |
 
@@ -35,6 +39,7 @@ hojas y muestra sus filas en una cuadrícula virtualizada.
 index.html + styles.css + renderer.js
             |               |
             |               +---- logic-view.js ---- logic-model.js
+            |               +---- report-view.js
             |                       | estado y metadatos en el renderer
             | window.api (contextBridge)
             v
@@ -44,7 +49,7 @@ index.html + styles.css + renderer.js
           main.js ---- diálogos nativos y archivos JSON de lógicas
             | utilityProcess: mensajes con id
             v
-       worker/worker.js
+       worker/worker.js ---- report-engine.js
             | parseExcel
             v
     worker/excel-parser.js ---- ExcelJS ---- archivo .xlsx
@@ -71,7 +76,7 @@ privilegiadas mediante el puente de `preload.js`, no importando módulos de Node
    visible más un margen.
 
 La barra lateral mantiene una sola sección montada: Excel, Lógicas, Análisis o
-Reportes. Las dos últimas son ejemplos y el campo superior aún no ejecuta búsquedas.
+Reportes. Análisis es un ejemplo y el campo superior aún no ejecuta búsquedas.
 Al salir de Excel se desmonta su DOM, se retiran sus escuchadores, se cancela
 el renderizado programado y se invalida cualquier respuesta pendiente; además,
 se vacía la caché de bloques del renderer. Se conservan el libro en el worker,
@@ -114,7 +119,9 @@ son `name`, `groups`, `measures` y `conditions`; los elementos usan `sheet` y
 vacía; las demás usan `sum`, `average`, `min` o `max`. Cada condición incluye
 `operator`, `value` y `join` (`AND` o `OR`); el conector de la primera se
 ignora. La importación valida estructura y versión antes de añadir lógicas,
-sin reemplazar las existentes. `kind: "logic"` exige exactamente una lógica;
+sin reemplazar las existentes. Los nombres deben ser únicos ignorando espacios
+exteriores y mayúsculas/minúsculas; se rechaza toda la importación ante cualquier
+conflicto, y los cambios de nombre inválidos se revierten. `kind: "logic"` exige exactamente una lógica;
 un documento importado no puede estar vacío. Los nombres deben contener texto
 y las referencias deben tener hoja y, salvo el conteo, columna no vacías.
 Los archivos se limitan a 10 MB.
@@ -150,13 +157,43 @@ Excel y las lógicas actuales. Si se continúa, las lógicas se limpian antes de
 analizar el nuevo archivo, incluso si la carga falla. Una carga inicial permite
 importar primero un documento lógico y comprobarlo cuando se abre el Excel.
 
-**TODO para Análisis y estructuración:** definir inferencia y conversiones de
-tipos a partir de los valores de Excel, el tratamiento de vacíos y comparaciones,
-las medidas sobre datos no numéricos y la semántica de combinación de referencias
-de distintas hojas. No se deben interpretar referencias entre hojas como una
-unión implícita: aún no se ha definido cómo relacionar sus filas. Implementar
-la ejecución fuera del hilo de UI cuando se procese el libro; este editor solo
-usa metadatos y no necesita otro proceso.
+### Reportes
+
+Cada nombre de lógica identifica una entrada en el árbol Proyecto. Seleccionarla
+solicita al worker un resultado actualizado; una lógica sin referencias necesita
+configurarse antes. Se validan todas las referencias antes de mostrar resultados.
+Cada hoja referenciada produce una sección independiente, sin unión entre hojas:
+se filtran sus condiciones por hoja, manteniendo su orden y la precedencia de Y
+sobre O; el conector de la primera condición de cada hoja se ignora.
+
+La barra de herramientas permite cambiar entre **Resumen** y **Detalle** y
+elegir una hoja si hay varias. Resumen es la vista inicial para cada lógica:
+muestra una fila por combinación única de grupos, con una columna por grupo y
+otra por medida (`Tipo-Columna`; el conteo usa `Conteo-filas`). Sin grupos,
+muestra las medidas totales en una fila, incluso si ninguna fila cumple los
+filtros. Sin grupos ni medidas indica que no hay datos que resumir.
+
+En Detalle, los grupos siguen el orden de la lógica y la primera aparición de
+cada valor; pueden expandirse para ver grupos anidados y las filas filtradas
+con todas sus columnas. Sin grupos se muestran las filas directamente. Se
+muestran medidas en cada grupo y el total de la hoja. Conteo incluye todas las filas filtradas;
+las demás medidas solo consideran celdas numéricas y devuelven `—` si no hay
+valores numéricos. Los vacíos se agrupan juntos.
+
+En filtros, los literales se convierten a número o booleano (`true`/`false`,
+sin distinguir mayúsculas ni espacios exteriores) según el tipo de la celda;
+una conversión inválida no coincide. Los demás valores se comparan como texto,
+respetando mayúsculas. Vacío es igual al literal vacío, distinto de un literal
+no vacío y no participa en comparaciones de orden. Las fechas convertidas a ISO
+por el parser se comparan como texto.
+
+El worker conserva el resultado y la interfaz solicita bloques de hasta 200
+entradas para cualquiera de las vistas; ambas se renderizan virtualmente. Se
+visualiza una hoja a la vez en una cuadrícula que ocupa el espacio disponible,
+sin un segundo desplazamiento vertical en el contenedor. Cambiar de
+sección descarta las respuestas tardías; volver recalcula. Abrir otro Excel
+invalida el resultado y sigue el flujo de reemplazo de lógicas descrito arriba.
+Exportar reportes queda pendiente; exportar lógicas sigue estando disponible.
 
 ### Contratos entre componentes
 
@@ -167,13 +204,19 @@ usa metadatos y no necesita otro proceso.
 | `loadExcel(filePath)` / `excel:load` | Devuelve `{ ok: true, fileName, sheets }` o `{ ok: false, validation, message }`. Cada hoja de `sheets` tiene `{ name, headers, rowCount }`. |
 | `onProgress(callback)` / `excel:progress` | Entrega objetos `{ sheet, rows }`; la notificación final de cada hoja también contiene `done: true`. |
 | `getRows(sheet, start, count)` / `excel:rows` | Recibe el índice de hoja, inicio y cantidad; devuelve un arreglo de filas, cada una un arreglo de valores. |
+| `createReport(logic)` / `report:create` | Valida y calcula el reporte; devuelve `{ reportId, sheets }` con metadatos, medidas y conteos por hoja. |
+| `getReportEntries(reportId, sheet, start, count)` / `report:entries` | Devuelve hasta 200 grupos o filas visibles de una hoja; rechaza reportes obsoletos. |
+| `getReportSummary(reportId, sheet, start, count)` / `report:summary` | Devuelve hasta 200 combinaciones de valores agrupados y sus medidas; rechaza reportes obsoletos. |
+| `toggleReportGroup(reportId, sheet, groupId)` / `report:toggle` | Expande o contrae un grupo y devuelve el nuevo número de entradas visibles. |
 | `importLogics()` / `logic:import` | Diálogo nativo y lectura UTF-8 de JSON; devuelve texto o `null` si se cancela. |
 | `exportLogics(text)` / `logic:export` | Diálogo nativo y escritura UTF-8; devuelve `true` si guardó o `false` si se canceló. |
 | `confirmLogicReplacement()` / `logic:confirm-replace` | Devuelve `save`, `discard` o `cancel` antes de reemplazar un Excel con lógicas. |
 
-Entre `main.js` y `worker.js`, las solicitudes `load` y `rows` llevan un `id`.
-El worker responde con el mismo `id` y un tipo `progress`, `loaded`, `rows` o
-`error`. Los errores incluyen `message` y la marca `validation`; si el proceso
+Entre `main.js` y `worker.js`, las solicitudes `load`, `rows`, `report`,
+`report-entries`, `report-summary` y `report-toggle` llevan un `id`.
+El worker responde con el mismo `id` y un tipo `progress`, `loaded`, `rows`,
+`report`, `report-entries`, `report-summary`, `report-toggle` o `error`. Los errores incluyen
+`message` y la marca `validation`; si el proceso
 auxiliar termina, el principal rechaza las solicitudes pendientes. El parser
 devuelve `{ sheets: [{ name, headers, rows }] }`; el worker transforma las
 hojas a metadatos para la carga y conserva sus filas para consultas posteriores.
@@ -200,6 +243,7 @@ hojas a metadatos para la carga y conserva sus filas para consultas posteriores.
 | Canales IPC, argumentos, metadatos, progreso o errores | Mantener sincronizados `renderer.js`, `preload.js`, `main.js` y, cuando corresponda, el protocolo de `worker.js` y la salida del parser. Una modificación en un extremo del contrato afecta a los demás. |
 | Retención de datos, solicitudes de filas o ciclo de vida del worker | `worker.js` y `main.js`; revisar también la caché y el renderizado en `renderer.js`. El worker conserva las filas hasta una nueva carga o su terminación. |
 | Editor, tablas, modales o expresiones de Lógicas | `logic-view.js` y `styles.css`; revisar el montaje y estado de sesión en `renderer.js` y los flujos de interfaz en `test/fixtures/ui-runner.cjs`. |
+| Cálculo o visualización de Reportes | `report-engine.js`, `worker.js`, `main.js`, `preload.js`, `report-view.js`, `renderer.js` y `styles.css`; revisar las pruebas del motor y el flujo IPC de reportes. |
 | Formato, validación o compatibilidad de Lógicas | `logic-model.js` y `test/logic-model.test.js`; mantener coherentes el editor, la importación/exportación, la versión y este mapa. Revisar `main.js`, `preload.js` y `test/fixtures/logic-ipc-runner.cjs` si cambian los diálogos o el intercambio de archivos. |
 | Aspecto, controles o estructura de la ventana | `index.html`, `styles.css`, `renderer.js` y `main.js`: mantener coherentes los identificadores, las secciones y el overlay nativo. La CSP y la fuente local de iconos están en `index.html`. |
 | Tamaño de celdas, scroll o virtualización | `renderer.js` y `styles.css`. Mantener sincronizados `ROW_H` y `--row-h`, `IDX_W` y el ancho de `.cell.idx`, y `COL_W` y el ancho de `.cell`; afectan al cálculo de posiciones y al dibujo. Revisar también el tamaño de bloque y la caché al cambiar las consultas de filas. |

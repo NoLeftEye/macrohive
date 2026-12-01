@@ -22,3 +22,7 @@ test('desmonta y restaura secciones durante cargas y renderizados', async () => 
 test('importa y exporta lógicas mediante IPC y archivos reales', async () => {
   await runElectronFixture('logic-ipc-runner.cjs');
 });
+
+test('genera reportes por hoja mediante el worker y actualiza la lógica', async () => {
+  await runElectronFixture('report-ipc-runner.cjs');
+});

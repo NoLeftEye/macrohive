@@ -8,6 +8,8 @@ let saveResult = true;
 let importedText = null;
 const exportRecords = [];
 const pendingRows = [];
+const pendingReports = [];
+let reportCalls = 0;
 
 contextBridge.exposeInMainWorld('api', {
   pickFile: async () => 'C:\\ejemplo.xlsx',
@@ -20,6 +22,17 @@ contextBridge.exposeInMainWorld('api', {
     rowCalls++;
     return new Promise((resolve) => pendingRows.push({ sheet, start, count, resolve }));
   },
+  createReport: (logic) => {
+    reportCalls++;
+    return new Promise((resolve) => pendingReports.push({ logic, resolve }));
+  },
+  getReportEntries: async (_reportId, _sheet, start, count) =>
+    Array.from({ length: Math.max(0, Math.min(count, 1000 - start)) }, (_, i) =>
+      ({ type: 'row', index: start + i, values: [`fila ${start + i}`] })),
+  getReportSummary: async (_reportId, _sheet, start, count) =>
+    Array.from({ length: Math.max(0, Math.min(count, 1000 - start)) }, (_, i) =>
+      ({ values: [`fila ${start + i}`] })),
+  toggleReportGroup: async () => 0,
   onProgress: () => {},
   importLogics: async () => importedText,
   exportLogics: async (text) => { exportRecords.push(text); return saveResult; },
@@ -42,6 +55,15 @@ contextBridge.exposeInMainWorld('uiTest', {
     }
   },
   rowCalls: () => rowCalls,
+  reportCalls: () => reportCalls,
+  finishReport: (index) => {
+    const request = pendingReports[index];
+    request.resolve({
+      reportId: index + 1,
+      sheets: [{ name: request.logic.name, headers: ['Valor'], groups: ['Valor'], measures: [], total: [],
+        rowCount: 1000, visibleCount: 1000, summaryCount: 1000 }],
+    });
+  },
   loadCalls: () => loadCalls,
   setConfirmation: (value) => { confirmChoice = value; },
   setSaveResult: (value) => { saveResult = value; },

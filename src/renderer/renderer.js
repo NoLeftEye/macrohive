@@ -6,7 +6,7 @@ const BUFFER = 20;
 const MAX_H = 30_000_000;
 const CHUNK = 200;
 
-const state = { sheets: [], current: 0, fileName: '', status: '', loading: false, logics: [], selectedLogic: -1 };
+const state = { sheets: [], current: 0, fileName: '', status: '', loading: false, logics: [], selectedLogic: -1, selectedReportName: null };
 let activeSection = '';
 let disposeSection = () => {};
 let opening = false;
@@ -38,13 +38,14 @@ async function openPath(filePath) {
       if (choice !== 'save' && choice !== 'discard') throw new Error('No se pudo confirmar el cambio de Excel.');
       state.logics = [];
       state.selectedLogic = -1;
+      state.selectedReportName = null;
     }
     state.loading = true;
     state.sheets = [];
     state.current = 0;
     state.fileName = '';
     state.status = 'Analizando archivo…';
-    if (activeSection === 'excel' || activeSection === 'logic') showSection(activeSection, true);
+    if (['excel', 'logic', 'reports'].includes(activeSection)) showSection(activeSection, true);
     const res = await window.api.loadExcel(filePath);
     if (!res.ok) {
       showError(res.message);
@@ -58,7 +59,7 @@ async function openPath(filePath) {
     state.loading = false;
     state.status = '';
     opening = false;
-    if (activeSection === 'excel' || activeSection === 'logic') showSection(activeSection, true);
+    if (['excel', 'logic', 'reports'].includes(activeSection)) showSection(activeSection, true);
   }
 }
 
@@ -89,6 +90,8 @@ function showSection(name, force = false) {
     disposeSection = mountExcel(section);
   } else if (name === 'logic') {
     disposeSection = mountLogic(section, state, { showError, exportLogics });
+  } else if (name === 'reports') {
+    disposeSection = mountReports(section, state);
   } else {
     const title = document.createElement('h1');
     title.textContent = name === 'analysis' ? 'Análisis' : 'Reportes';

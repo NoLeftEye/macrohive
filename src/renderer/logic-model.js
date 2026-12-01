@@ -32,12 +32,32 @@ const LogicModel = (() => {
     }
   }
 
+  function validateNames(logics) {
+    const names = new Set();
+    for (const logic of logics) {
+      if (typeof logic.name !== 'string' || !logic.name.trim()) {
+        throw new Error('El nombre de la lógica no puede estar vacío.');
+      }
+      const key = logic.name.trim().toLowerCase();
+      if (names.has(key)) throw new Error(`Ya existe una lógica con el nombre ${JSON.stringify(logic.name.trim())}.`);
+      names.add(key);
+    }
+  }
+
+  function availableName(logics) {
+    const names = new Set(logics.map((logic) => logic.name.trim().toLowerCase()));
+    let number = 1;
+    while (names.has(`lógica ${number}`)) number++;
+    return `Lógica ${number}`;
+  }
+
   function makeDocument(logics, kind) {
     if (!Array.isArray(logics) || !['logic', 'document'].includes(kind) ||
         (kind === 'logic' && logics.length !== 1)) {
       throw new Error('El documento lógico no es válido.');
     }
     logics.forEach(validateLogic);
+    validateNames(logics);
     return { format: FORMAT, version: VERSION, kind, logics };
   }
 
@@ -81,7 +101,7 @@ const LogicModel = (() => {
     return `[${JSON.stringify(sheet)}][${JSON.stringify(column)}]`;
   }
 
-  return { OPERATORS, MEASURES, makeDocument, parseDocument, incompatibilities, formatReference };
+  return { OPERATORS, MEASURES, makeDocument, parseDocument, incompatibilities, formatReference, validateNames, availableName };
 })();
 
 if (typeof module !== 'undefined') module.exports = LogicModel;
