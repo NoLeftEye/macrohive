@@ -91,7 +91,8 @@ async function loadSource(payload, event) {
 
 function validApiConfig(c) {
   return c && typeof c === 'object' && typeof c.url === 'string' && typeof c.method === 'string' &&
-    (c.auth == null || typeof c.auth === 'string') && (c.body == null || typeof c.body === 'string');
+    (c.auth == null || typeof c.auth === 'string') && (c.body == null || typeof c.body === 'string') &&
+    (c.dataPath == null || typeof c.dataPath === 'string');
 }
 
 ipcMain.handle('api:load', async (event, config) => {

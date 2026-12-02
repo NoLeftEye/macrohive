@@ -23,6 +23,7 @@ function normalizeConfig(config) {
     auth: typeof c.auth === 'string' ? c.auth.trim() : '',
     bodyEnabled,
     body: bodyEnabled ? String(c.body ?? '') : '',
+    dataPath: typeof c.dataPath === 'string' ? c.dataPath.trim() : '',
   };
 }
 
@@ -59,24 +60,53 @@ async function request(config) {
   return { status: res.status, ok: res.ok, ms: Date.now() - started, text };
 }
 
-function toSheet(text) {
-  let json;
+function parsePath(path) {
+  return String(path || '').trim().replace(/^\$\.?/, '').split('.').filter(Boolean);
+}
+
+function isRecordArray(v) {
+  return Array.isArray(v) && v.length > 0 && v.every((r) => r !== null && typeof r === 'object' && !Array.isArray(r));
+}
+
+// Propiedades (hasta 4 niveles) que contienen un arreglo de objetos; '' es la raíz.
+function findCandidates(json) {
+  const found = [];
+  const walk = (value, keys) => {
+    if (isRecordArray(value)) { found.push({ path: keys.join('.'), count: value.length }); return; }
+    if (keys.length >= 4 || value === null || typeof value !== 'object' || Array.isArray(value)) return;
+    for (const [k, v] of Object.entries(value)) walk(v, [...keys, k]);
+  };
+  walk(json, []);
+  return found;
+}
+
+function parseJson(text) {
   try {
-    json = JSON.parse(text);
+    return JSON.parse(text);
   } catch {
     throw new ApiSourceError('La respuesta no es JSON válido.');
   }
-  if (!Array.isArray(json) || !json.length || json.some((r) => r === null || typeof r !== 'object' || Array.isArray(r))) {
-    throw new ApiSourceError('La respuesta debe ser un arreglo JSON no vacío de objetos.');
+}
+
+function toSheet(text, dataPath) {
+  const json = parseJson(text);
+  let data = json;
+  for (const key of parsePath(dataPath)) {
+    data = data !== null && typeof data === 'object' && Object.hasOwn(data, key) ? data[key] : undefined;
+  }
+  if (!isRecordArray(data)) {
+    const where = parsePath(dataPath).length ? `La propiedad "${parsePath(dataPath).join('.')}"` : 'La respuesta';
+    const hint = findCandidates(json).map((c) => c.path || '(raíz)').join(', ');
+    throw new ApiSourceError(`${where} debe ser un arreglo JSON no vacío de objetos.${hint ? ` Propiedades disponibles: ${hint}.` : ''}`);
   }
   const headers = [];
   const seen = new Set();
-  for (const record of json) {
+  for (const record of data) {
     for (const key of Object.keys(record)) {
       if (!seen.has(key)) { seen.add(key); headers.push(key); }
     }
   }
-  const rows = json.map((record) => headers.map((h) => {
+  const rows = data.map((record) => headers.map((h) => {
     const v = record[h];
     if (v === undefined || v === null) return null;
     return typeof v === 'object' ? JSON.stringify(v) : v;
@@ -85,20 +115,24 @@ function toSheet(text) {
 }
 
 async function fetchApiSheet(config) {
-  const res = await request(config);
+  const cfg = normalizeConfig(config);
+  const res = await request(cfg);
   if (!res.ok) throw new ApiSourceError(`La API respondió con estado ${res.status}.`);
-  return toSheet(res.text);
+  return toSheet(res.text, cfg.dataPath);
 }
 
 async function testApi(config) {
-  const res = await request(config);
+  const cfg = normalizeConfig(config);
+  const res = await request(cfg);
   const result = { status: res.status, ok: res.ok, ms: res.ms };
   if (!res.ok) return { ...result, error: `La API respondió con estado ${res.status}.` };
+  let candidates = [];
+  try { candidates = findCandidates(JSON.parse(res.text)); } catch { /* se informa abajo */ }
   try {
-    const sheet = toSheet(res.text);
-    return { ...result, records: sheet.rows.length, columns: sheet.headers };
+    const sheet = toSheet(res.text, cfg.dataPath);
+    return { ...result, records: sheet.rows.length, columns: sheet.headers, candidates };
   } catch (err) {
-    return { ...result, error: err.message };
+    return { ...result, error: err.message, candidates };
   }
 }
 

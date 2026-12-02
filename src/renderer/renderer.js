@@ -6,7 +6,7 @@ const BUFFER = 20;
 const MAX_H = 30_000_000;
 const CHUNK = 200;
 
-const state = { sheets: [], current: 0, dataSorts: [], fileName: '', source: null, sourceType: 'excel', apiForm: { url: '', method: 'GET', auth: '', bodyEnabled: false, body: '' }, status: '', loading: false, logics: [], folders: [], selectedLogic: -1, selectedReportName: null };
+const state = { sheets: [], current: 0, dataSorts: [], fileName: '', source: null, sourceType: 'excel', apiForm: { url: '', method: 'GET', auth: '', bodyEnabled: false, body: '', dataPath: '' }, status: '', loading: false, logics: [], folders: [], selectedLogic: -1, selectedReportName: null };
 let activeSection = '';
 let disposeSection = () => {};
 let opening = false;
@@ -395,6 +395,9 @@ async function init() {
   } catch (err) {
     showError(err.message);
   }
-  showSection('excel');
+  if (state.sheets.length && activeSection === 'source') showSection('excel');
+  else if (['source', 'excel', 'logic', 'reports'].includes(activeSection)) showSection(activeSection, true);
 }
+
+showSection('source');
 init();

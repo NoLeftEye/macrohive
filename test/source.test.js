@@ -57,6 +57,23 @@ test('la API recibe método, Authorization y body y se convierte en una hoja', a
   }
 });
 
+test('la API toma los datos de la propiedad indicada y detecta candidatas', async () => {
+  const payload = { respuesta: 200, data: [{ prop: 'val1' }, { prop: 'val2' }], meta: { items: [{ k: 1 }] } };
+  const { server, url } = await serve((_req, res) => res.end(JSON.stringify(payload)));
+  try {
+    const sheet = await fetchApiSheet({ url, method: 'GET', dataPath: 'data' });
+    assert.deepEqual(sheet.headers, ['prop']);
+    assert.deepEqual(sheet.rows, [['val1'], ['val2']]);
+    assert.deepEqual((await fetchApiSheet({ url, method: 'GET', dataPath: 'meta.items' })).rows, [[1]]);
+    const result = await testApi({ url, method: 'GET' });
+    assert.match(result.error, /data, meta\.items/);
+    assert.deepEqual(result.candidates, [{ path: 'data', count: 2 }, { path: 'meta.items', count: 1 }]);
+    await assert.rejects(fetchApiSheet({ url, method: 'GET', dataPath: 'respuesta' }), /"respuesta"/);
+  } finally {
+    server.close();
+  }
+});
+
 test('la API rechaza configuraciones y respuestas inválidas', async () => {
   const { server, url } = await serve((_req, res) => res.end('{"no":"arreglo"}'));
   try {

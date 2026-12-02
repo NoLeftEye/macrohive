@@ -89,7 +89,15 @@ function mountSource(section, state, { showError, openPath, loadApi, updateStatu
           <label for="apiBody">Body (JSON)</label>
           <textarea id="apiBody" rows="6" spellcheck="false"></textarea>
         </div>
-        <p class="hint">La respuesta debe ser un arreglo JSON de objetos; las claves serán los encabezados.</p>
+        <div class="field">
+          <label for="apiDataPath">Propiedad de datos (vacío = raíz de la respuesta)</label>
+          <input id="apiDataPath" type="text" placeholder="data" spellcheck="false" />
+        </div>
+        <div class="field" id="candidatesField" hidden>
+          <label for="apiCandidates">Propiedades detectadas en la respuesta</label>
+          <select id="apiCandidates"></select>
+        </div>
+        <p class="hint">La propiedad elegida debe ser un arreglo JSON de objetos (admite rutas como <code>resultado.items</code>); sus claves serán los encabezados. Usa <strong>Tests</strong> para detectar las propiedades disponibles.</p>
         <div class="actions">
           <button id="apiTest" type="button" class="secondary">Tests</button>
           <button id="apiLoad" type="submit">Cargar datos</button>
@@ -101,11 +109,26 @@ function mountSource(section, state, { showError, openPath, loadApi, updateStatu
     $('apiAuth').value = form.auth || '';
     $('apiBodyEnabled').checked = !!form.bodyEnabled;
     $('apiBody').value = form.body || '';
+    $('apiDataPath').value = form.dataPath || '';
+
+    const showCandidates = (candidates) => {
+      const select = $('apiCandidates');
+      $('candidatesField').hidden = !candidates?.length;
+      select.replaceChildren(...(candidates || []).map((c) => {
+        const option = document.createElement('option');
+        option.value = c.path;
+        option.textContent = `${c.path || '(raíz)'} — ${c.count.toLocaleString()} registros`;
+        return option;
+      }));
+      select.value = (candidates || []).some((c) => c.path === form.dataPath) ? form.dataPath : '';
+      if (!select.value && candidates?.length) select.selectedIndex = -1;
+    };
 
     const sync = () => {
       form.method = $('apiMethod').value;
       form.url = $('apiUrl').value;
       form.auth = $('apiAuth').value;
+      form.dataPath = $('apiDataPath').value;
       form.bodyEnabled = $('apiBodyEnabled').checked && form.method !== 'GET';
       form.body = $('apiBody').value;
       $('apiBodyEnabled').disabled = form.method === 'GET';
@@ -117,6 +140,11 @@ function mountSource(section, state, { showError, openPath, loadApi, updateStatu
     sync();
     for (const id of ['apiTest', 'apiLoad']) $(id).disabled = state.loading;
 
+    $('apiCandidates').addEventListener('change', () => {
+      $('apiDataPath').value = $('apiCandidates').value;
+      sync();
+    }, { signal });
+
     $('apiTest').addEventListener('click', async () => {
       const result = $('apiResult');
       result.hidden = false;
@@ -126,6 +154,7 @@ function mountSource(section, state, { showError, openPath, loadApi, updateStatu
       try {
         const r = await window.api.testApi({ ...form });
         const ok = r.ok && !r.error;
+        showCandidates(r.candidates);
         result.classList.add(ok ? 'ok' : 'fail');
         result.textContent = ok
           ? `Conexión correcta (${r.status}, ${r.ms} ms): ${r.records.toLocaleString()} registros, ${r.columns.length} columnas.`
