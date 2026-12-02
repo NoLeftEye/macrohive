@@ -1,40 +1,67 @@
-# Mapa del proyecto
+# AGENTS.md — instrucciones y mapa del proyecto
 
-Esta guía ayuda a personas y agentes a localizar responsabilidades, seguir el
-flujo de datos y valorar el impacto de un cambio. Describe el código actual:
-Macrohive es una aplicación Electron que abre archivos `.xlsx`, valida sus
-hojas y muestra sus filas en una cuadrícula virtualizada.
+Estas instrucciones aplican a todo el repositorio. Usa este documento como
+fuente de consulta para orientarte antes de cambiar código y como mapa para
+localizar responsabilidades y contratos. Confirma los detalles en la
+implementación actual; el mapa no sustituye al código ni a las pruebas.
+
+Macrohive es una aplicación Electron que carga datos desde archivos `.xlsx` o
+una API HTTP/HTTPS, los persiste en SQLite y los muestra en una cuadrícula
+virtualizada.
+
+## Instrucciones para agentes
+
+- Antes de editar, localiza el flujo y los consumidores afectados en el mapa y
+  comprueba su implementación y pruebas. Haz cambios acotados y conserva los
+  contratos entre renderer, preload, proceso principal y worker.
+- Para cambios en Excel o API, mantén sincronizados la vista de origen, la
+  validación y transformación del worker, los canales IPC, la persistencia y
+  `test/source.test.js` o `test/parser.test.js`, según corresponda.
+- El worker ejecuta el procesamiento y conserva en memoria las hojas para las
+  consultas. SQLite persiste el origen y el dataset; abrir el proyecto restaura
+  lo guardado, y cargar un origen nuevo reemplaza el dataset completo en una
+  transacción. No asumas que una API se vuelve a consultar al iniciar.
+- Mantén este documento alineado con los cambios de arquitectura, rutas,
+  contratos, límites y comandos. Usa el README principal para la introducción
+  y las instrucciones de uso; este archivo contiene el contexto de desarrollo
+  y las pautas para agentes.
+- Para cambios de comportamiento, ejecuta las pruebas dirigidas y, cuando
+  corresponda, `npm test`. Para cambios únicamente documentales, comprueba los
+  enlaces y revisa el diff.
 
 ## Dónde está cada cosa
 
 | Ruta | Responsabilidad |
 | --- | --- |
-| [`README.md`](../README.md) | Introducción y comandos básicos. |
-| [`doc/issues.md`](issues.md) | Fallos observados, reproducción y pistas de investigación. |
-| [`package.json`](../package.json) | Punto de entrada, scripts y dependencias de ejecución y desarrollo. |
-| [`package-lock.json`](../package-lock.json) | Versiones resueltas del árbol de dependencias de npm. |
-| [`forge.config.js`](../forge.config.js) | Configuración de empaquetado y formatos de distribución de Electron Forge. |
-| [`src/main.js`](../src/main.js) | Ciclo de vida y ventana Electron (incluido el overlay nativo en Windows), diálogo de archivos, manejadores IPC y coordinación del proceso de análisis. |
-| [`src/preload.js`](../src/preload.js) | Puente que expone `window.api` a la interfaz mediante `contextBridge`. |
-| [`src/renderer/index.html`](../src/renderer/index.html) | Estructura persistente, navegación, campo de búsqueda y política de seguridad de contenido. |
-| [`src/renderer/renderer.js`](../src/renderer/renderer.js) | Ciclo de vida de secciones, interacción, carga, pestañas, caché y renderizado virtual de filas. |
-| [`src/renderer/logic-model.js`](../src/renderer/logic-model.js) | Contrato y validación de documentos lógicos, referencias y compatibilidad con metadatos de Excel. |
-| [`src/renderer/logic-view.js`](../src/renderer/logic-view.js) | Editor de lógicas y ciclo de vida de su interfaz. |
-| [`src/renderer/report-view.js`](../src/renderer/report-view.js) | Árbol de reportes y presentación virtualizada de resultados por hoja. |
-| [`src/renderer/styles.css`](../src/renderer/styles.css) | Apariencia y dimensiones de la interfaz y la cuadrícula. |
-| [`src/worker/worker.js`](../src/worker/worker.js) | Proceso auxiliar: recibe solicitudes, conserva los datos de las hojas y devuelve metadatos o filas. |
-| [`src/worker/report-engine.js`](../src/worker/report-engine.js) | Evaluación de filtros, agrupaciones, medidas y consulta acotada de resultados. |
-| [`src/worker/sort.js`](../src/worker/sort.js) | Comparación estable de filas por tipo, con vacíos al final. |
-| [`src/worker/excel-parser.js`](../src/worker/excel-parser.js) | Lectura con ExcelJS, validación y conversión de celdas. |
-| [`src/worker/db.js`](../src/worker/db.js) | SQLite (`better-sqlite3`): abre `TEMP/proyecto` y guarda/carga origen, hojas (`column_types` reservado para tipado) y filas JSON. |
-| [`src/worker/api-source.js`](../src/worker/api-source.js) | Origen API: valida configuración, hace la petición (URL, método, Authorization, body opcional), prueba y convierte un arreglo JSON en una hoja. |
-| [`src/renderer/source-view.js`](../src/renderer/source-view.js) | Vista Origen de datos: selector de tipo y formulario exclusivo Excel o API. |
-| [`test/source.test.js`](../test/source.test.js) | Pruebas de persistencia SQLite y del origen API. |
-| [`test/parser.test.js`](../test/parser.test.js) | Pruebas del parser con archivos Excel generados durante las pruebas. |
-| [`test/logic-model.test.js`](../test/logic-model.test.js) | Pruebas del formato lógico y compatibilidad de referencias. |
-| [`test/report-engine.test.js`](../test/report-engine.test.js) | Pruebas del cálculo y navegación de resultados de reportes. |
-| [`test/ui.test.js`](../test/ui.test.js) y [`test/fixtures`](../test/fixtures) | Pruebas de interfaz Electron y de importación/exportación mediante IPC. |
-| [`.gitignore`](../.gitignore) | Exclusiones de Git, incluidas `node_modules` y `.env`. |
+| [`README.md`](README.md) | Introducción y comandos básicos. |
+| [`doc/issues.md`](doc/issues.md) | Fallos observados, reproducción y pistas de investigación. |
+| [`package.json`](package.json) | Punto de entrada, scripts y dependencias de ejecución y desarrollo. |
+| [`package-lock.json`](package-lock.json) | Versiones resueltas del árbol de dependencias de npm. |
+| [`forge.config.js`](forge.config.js) | Configuración de empaquetado y formatos de distribución de Electron Forge. |
+| [`src/main.js`](src/main.js) | Ciclo de vida y ventana Electron (incluido el overlay nativo en Windows), directorio del proyecto, diálogo de archivos, manejadores IPC y coordinación del proceso de análisis. |
+| [`src/settings.js`](src/settings.js) | Validación, carga y escritura atómica de `Macrohive.config.json`. |
+| [`src/preload.js`](src/preload.js) | Puente que expone `window.api` a la interfaz mediante `contextBridge`. |
+| [`src/renderer/index.html`](src/renderer/index.html) | Estructura persistente, navegación, campo de búsqueda y política de seguridad de contenido. |
+| [`src/renderer/renderer.js`](src/renderer/renderer.js) | Ciclo de vida de secciones, interacción, carga, pestañas, caché y renderizado virtual de filas. |
+| [`src/renderer/logic-model.js`](src/renderer/logic-model.js) | Contrato y validación de documentos lógicos, referencias y compatibilidad con metadatos de hojas. |
+| [`src/renderer/logic-view.js`](src/renderer/logic-view.js) | Editor de lógicas y ciclo de vida de su interfaz. |
+| [`src/renderer/report-view.js`](src/renderer/report-view.js) | Árbol de reportes y presentación virtualizada de resultados por hoja. |
+| [`src/renderer/styles.css`](src/renderer/styles.css) | Apariencia y dimensiones de la interfaz y la cuadrícula. |
+| [`src/worker/worker.js`](src/worker/worker.js) | Proceso auxiliar: abre e hidrata el proyecto SQLite, carga Excel o API, conserva los datos de las hojas y devuelve metadatos o filas. |
+| [`src/worker/report-engine.js`](src/worker/report-engine.js) | Evaluación de filtros, agrupaciones, medidas y consulta acotada de resultados. |
+| [`src/worker/sort.js`](src/worker/sort.js) | Comparación estable de filas por tipo, con vacíos al final. |
+| [`src/worker/excel-parser.js`](src/worker/excel-parser.js) | Lectura con ExcelJS, validación y conversión de celdas. |
+| [`src/worker/db.js`](src/worker/db.js) | SQLite (`better-sqlite3`): abre `TEMP/proyecto` o `<MACROHIVE_PROJECT_DIR>/proyecto` y guarda/carga la configuración del origen, las hojas (`column_types` reservado para tipado) y las filas JSON. |
+| [`src/worker/api-source.js`](src/worker/api-source.js) | Origen API: valida configuración y respuesta, ejecuta y prueba peticiones HTTP/HTTPS, detecta rutas candidatas y convierte un arreglo JSON de objetos en una hoja. |
+| [`src/renderer/source-view.js`](src/renderer/source-view.js) | Vista Origen de datos: selector de tipo y formulario exclusivo Excel o API. |
+| [`src/renderer/settings-view.js`](src/renderer/settings-view.js) | Vista Configuración: grupos y selector de color de acento. |
+| [`test/settings.test.js`](test/settings.test.js) | Pruebas de creación, recuperación y errores del archivo de configuración. |
+| [`test/source.test.js`](test/source.test.js) | Pruebas de persistencia SQLite y del origen API. |
+| [`test/parser.test.js`](test/parser.test.js) | Pruebas del parser con archivos Excel generados durante las pruebas. |
+| [`test/logic-model.test.js`](test/logic-model.test.js) | Pruebas del formato lógico y compatibilidad de referencias. |
+| [`test/report-engine.test.js`](test/report-engine.test.js) | Pruebas del cálculo y navegación de resultados de reportes. |
+| [`test/ui.test.js`](test/ui.test.js) y [`test/fixtures`](test/fixtures) | Pruebas de interfaz Electron y de importación/exportación mediante IPC. |
+| [`.gitignore`](.gitignore) | Exclusiones de Git, incluidas `node_modules` y `.env`. |
 
 `node_modules` contiene dependencias instaladas, no código fuente del proyecto.
 
@@ -45,6 +72,7 @@ index.html + styles.css + renderer.js
             |               |
             |               +---- logic-view.js ---- logic-model.js
             |               +---- report-view.js
+            |               +---- source-view.js (Excel o API)
             |                       | estado y metadatos en el renderer
             | window.api (contextBridge)
             v
@@ -55,46 +83,83 @@ index.html + styles.css + renderer.js
             | utilityProcess: mensajes con id
             v
        worker/worker.js ---- report-engine.js
-            | parseExcel
-            v
-    worker/excel-parser.js ---- ExcelJS ---- archivo .xlsx
+            |                 |
+            |                 +---- db.js ---- SQLite: TEMP/proyecto
+            +---- excel-parser.js ---- ExcelJS ---- archivo .xlsx
+            +---- api-source.js ------ fetch ---- API HTTP/HTTPS
 ```
 
 La ventana se crea en `main.js` con aislamiento de contexto, integración de
 Node desactivada y sandbox activado. El renderer accede a las operaciones
 privilegiadas mediante el puente de `preload.js`, no importando módulos de Node.
 
-1. El usuario elige un archivo con el diálogo o lo arrastra a la ventana.
-   `renderer.js` llama a `pickFile()` o a `pathForFile(file)`, respectivamente.
-2. `loadExcel(filePath)` envía `excel:load` al proceso principal. Este comprueba
-   la extensión `.xlsx` y solicita la carga al proceso auxiliar, que se inicia
-   bajo demanda. Cada solicitud lleva un `id` para asociar progreso y respuesta.
-3. El worker llama a `parseExcel` y conserva las hojas resultantes. El parser
-   utiliza el lector streaming de ExcelJS, pero acumula las filas procesadas en
-   memoria; el streaming no implica que la memoria total sea constante.
-4. El worker envía progreso durante el análisis y devuelve al principal los
-   metadatos de cada hoja. El principal devuelve el nombre del archivo y las
-   hojas al renderer, que crea las pestañas y cabeceras.
-5. Al seleccionar una hoja o desplazarse, el renderer solicita bloques de
-   filas mediante `getRows`. El worker devuelve un segmento de las filas
-   almacenadas y el renderer mantiene una caché y dibuja solo el intervalo
-   visible más un margen.
+1. Al iniciar, `renderer.js` llama a `openProject()`. `main.js` abre el proceso
+   auxiliar y este abre SQLite en `TEMP/proyecto` (o en
+   `MACROHIVE_PROJECT_DIR` si está definida), recupera el origen y las hojas.
+   Si no hay datos, se muestra Origen de datos; si hay, Vista de datos.
+2. Para Excel, el usuario elige un `.xlsx` con el diálogo o lo arrastra a la
+   ventana. `pickFile()` o `pathForFile(file)` obtiene la ruta y
+   `loadExcel(filePath)` envía `excel:load`. El principal comprueba la extensión.
+   El worker usa `parseExcel` y el lector streaming de ExcelJS, pero acumula las
+   filas procesadas en memoria; el streaming no implica memoria constante.
+3. Para API, `source-view.js` permite configurar URL, método, Authorization,
+   body opcional y ruta de datos. **Tests** llama a `testApi()` y comprueba la
+   respuesta sin persistirla; **Cargar datos** llama a `loadApi()`. El worker
+   ejecuta la petición y convierte la ruta seleccionada en una hoja.
+4. Después de una carga válida, el worker reemplaza el origen y el dataset
+   completos en una transacción SQLite y vuelve a hidratarlos desde el proyecto.
+   Los datos y la configuración del origen quedan guardados para el siguiente
+   inicio; una carga posterior de API no vuelve a ejecutarse automáticamente.
+   El progreso y la respuesta se correlacionan con un `id` de solicitud.
+5. El principal devuelve al renderer los metadatos de las hojas. Al seleccionar
+   una hoja o desplazarse, el renderer solicita bloques mediante `getRows`; el
+   worker devuelve solo el segmento pedido y el renderer mantiene una caché y
+   dibuja el intervalo visible más un margen.
+
+### Formatos y límites de los orígenes
+
+- **Excel:** solo se aceptan archivos `.xlsx`. Las reglas de encabezados,
+  fórmulas, celdas y filas están detalladas en [Reglas del parser](#reglas-del-parser).
+- **API:** se admiten URL HTTP/HTTPS y métodos GET, POST, PUT, PATCH y DELETE.
+  Authorization se envía como header; el body es opcional, se envía con
+  `Content-Type: application/json` cuando está habilitado y no vacío, y no se
+  admite con GET. La petición agota el tiempo a los 30 segundos y la respuesta
+  se limita a 100 MB.
+- La respuesta debe ser JSON válido y contener un arreglo **no vacío** de
+  objetos, en la raíz o en la ruta indicada por `dataPath` (por ejemplo
+  `resultado.items`). Una ruta vacía selecciona la raíz. **Tests** detecta
+  arreglos candidatos hasta cuatro niveles de propiedades y reporta la cantidad
+  de registros; no guarda los datos.
+- La hoja API se llama `API`. Sus encabezados son la unión de las claves de los
+  objetos; los valores `null` o ausentes se convierten en celdas vacías y los
+  valores que sean objetos o arreglos se serializan como texto JSON.
+- SQLite conserva tanto el origen/configuración como las hojas y filas. La
+  configuración de API, incluido el valor de Authorization, se guarda tal cual;
+  la carga inicial posterior lee el dataset persistido, no repite la petición.
 
 La barra lateral mantiene una sola sección montada: Origen de datos, Tipado de
-datos, Vista de datos, Lógicas, Reportes, Configuración o Análisis. Las tres
-secciones nuevas están vacías, Análisis es un ejemplo y el campo superior aún
+datos, Vista de datos, Lógicas, Reportes, Configuración o Análisis. Tipado está
+vacío, Análisis es un ejemplo y el campo superior aún
 no ejecuta búsquedas. El menú junto al título muestra acciones pendientes, deshabilitadas.
 Al salir de la vista de datos se desmonta su DOM, se retiran sus escuchadores, se cancela
 el renderizado programado y se invalida cualquier respuesta pendiente; además,
-se vacía la caché de bloques del renderer. Se conservan el libro en el worker,
+se vacía la caché de bloques del renderer. Se conserva el dataset en el worker,
 sus metadatos y la hoja seleccionada para volver sin analizarlo de nuevo. Por
 tanto, la memoria de las filas del worker no se libera al cambiar de sección.
 En Windows el overlay de Electron proporciona los controles nativos de ventana;
 en otras plataformas se conserva la barra de título nativa.
 
+Configuración muestra el grupo Apariencia y guarda el color de acento en
+`Macrohive.config.json`, junto al ejecutable empaquetado o en la raíz del
+proyecto en desarrollo. Al inicio se crea con `{"appearance":{"accentColor":"#007acc"}}`
+si no existe; un JSON inválido se restablece con aviso. Un error de lectura o
+escritura se informa y cierra la aplicación. El proceso principal valida y
+escribe la configuración atómicamente; el renderer aplica el color guardado
+mediante variables CSS. No depende de `MACROHIVE_PROJECT_DIR`.
+
 En la vista de datos cada encabezado alterna ascendente, descendente y orden
 original. El orden se conserva por hoja durante la sesión y se reinicia al cargar
-otro libro. El worker ordena todas las filas sin modificar las originales; el índice
+otro origen. El worker ordena todas las filas sin modificar las originales; el índice
 mostrado corresponde a la posición en la vista ordenada. Los números, booleanos y
 textos se ordenan por tipo, con comparación de texto en español y numérica; los
 vacíos van al final en ambas direcciones y los empates mantienen el orden original.
@@ -123,16 +188,15 @@ Los cambios se aplican al guardar; cancelar o cerrar el modal los descarta.
 El encabezado permite renombrar, copiar, exportar individualmente o eliminar la lógica
 seleccionada. La copia recibe un nombre único, se inserta junto a la original en el
 mismo grupo y sus agrupaciones, medidas y filtros se editan de forma independiente.
-Cada fila de las tablas permite editar o quitar su elemento. La barra inferior de
-Excel muestra la cantidad de grupos de proyecto, además de las lógicas y los datos de
-la hoja activa.
+Cada fila de las tablas permite editar o quitar su elemento. La barra inferior de Lógicas muestra la cantidad de grupos de proyecto, además
+de las lógicas y los datos de la hoja activa.
 
 Las lógicas y la selección se guardan en el estado de `renderer.js` durante la
 sesión; no se guardan automáticamente en disco. Al salir de la sección se
 desmontan su DOM y sus escuchadores, pero las lógicas permanecen en ese estado.
 `logic-view.js` edita los planos con los metadatos de hojas y encabezados;
 `logic-model.js` valida y comprueba referencias. La sección no solicita filas
-al worker ni procesa el Excel.
+al worker ni procesa el origen de datos.
 
 El formato JSON contiene `format: "mci-auditor-logic"`, `version: 2`,
 `kind: "logic" | "document"` y un arreglo `logics`. Un documento completo incluye
@@ -182,11 +246,11 @@ Ejemplo de una lógica exportada:
 La compatibilidad comprueba nombres exactos de hojas y columnas contra los
 metadatos cargados. Las referencias faltantes se indican, pero no se descarta
 la lógica: puede exportarse o corregirse. La comprobación no valida tipos,
-valores ni la forma de combinar hojas. Al cambiar de Excel con lógicas o grupos
+valores ni la forma de combinar hojas. Al cambiar de origen con lógicas o grupos
 se ofrece guardar todo el documento o descartarlo; cancelar el diálogo o el guardado conserva el
-Excel y las lógicas actuales. Si se continúa, las lógicas se limpian antes de
-analizar el nuevo archivo, incluso si la carga falla. Una carga inicial permite
-importar primero un documento lógico y comprobarlo cuando se abre el Excel.
+origen y las lógicas actuales. Si se continúa, las lógicas se limpian antes de
+cargar el nuevo origen, incluso si la carga falla. Una carga inicial permite
+importar primero un documento lógico y comprobarlo cuando se cargan los datos.
 
 ### Reportes
 
@@ -227,7 +291,7 @@ El worker conserva el resultado y la interfaz solicita bloques de hasta 200
 entradas para cualquiera de las vistas; ambas se renderizan virtualmente. Se
 visualiza una hoja a la vez en una cuadrícula que ocupa el espacio disponible,
 sin un segundo desplazamiento vertical en el contenedor. Cambiar de
-sección descarta las respuestas tardías; volver recalcula. Abrir otro Excel
+sección descarta las respuestas tardías; volver recalcula. Cargar otro origen
 invalida el resultado y sigue el flujo de reemplazo de lógicas descrito arriba.
 Exportar reportes queda pendiente; exportar lógicas sigue estando disponible.
 
@@ -237,7 +301,12 @@ Exportar reportes queda pendiente; exportar lógicas sigue estando disponible.
 | --- | --- |
 | `pickFile()` / `excel:pick` | Abre el diálogo nativo; devuelve una ruta o `null` si se cancela. |
 | `pathForFile(file)` | Obtiene en preload la ruta de un archivo arrastrado mediante `webUtils`. |
-| `loadExcel(filePath)` / `excel:load` | Devuelve `{ ok: true, fileName, sheets }` o `{ ok: false, validation, message }`. Cada hoja de `sheets` tiene `{ name, headers, rowCount }`. |
+| `loadExcel(filePath)` / `excel:load` | Carga y persiste un `.xlsx`; devuelve `{ ok: true, sheets, source }` o `{ ok: false, validation, message }`. Cada hoja de `sheets` tiene `{ name, headers, rowCount }`. |
+| `loadApi(config)` / `api:load` | Carga y persiste la API configurada; devuelve `{ ok: true, sheets, source }` o `{ ok: false, validation, message }`. |
+| `testApi(config)` / `api:test` | Prueba la petición sin guardar el dataset; devuelve estado, duración, columnas/registros y candidatas, o un error. |
+| `openProject()` / `project:open` | Abre o crea la base SQLite del proyecto y devuelve `{ ok: true, sheets, source }` para restaurar el dataset persistido. |
+| `getSettings()` / `settings:get` | Devuelve la configuración de aplicación cargada al iniciar. |
+| `setAccentColor(color)` / `settings:set-accent` | Valida un color hexadecimal `#rrggbb`, lo guarda y devuelve la configuración actualizada. |
 | `onProgress(callback)` / `excel:progress` | Entrega objetos `{ sheet, rows }`; la notificación final de cada hoja también contiene `done: true`. |
 | `getRows(sheet, start, count, sort)` / `excel:rows` | Recibe el índice de hoja, inicio, cantidad y orden opcional `{ column, direction }`; devuelve un arreglo de filas, cada una un arreglo de valores. |
 | `createReport(logic)` / `report:create` | Valida y calcula el reporte; devuelve `{ reportId, sheets }` con metadatos, medidas y conteos por hoja. |
@@ -246,16 +315,25 @@ Exportar reportes queda pendiente; exportar lógicas sigue estando disponible.
 | `toggleReportGroup(reportId, sheet, groupId)` / `report:toggle` | Expande o contrae un grupo y devuelve el nuevo número de entradas visibles. |
 | `importLogics()` / `logic:import` | Diálogo nativo y lectura UTF-8 de JSON; devuelve texto o `null` si se cancela. |
 | `exportLogics(text)` / `logic:export` | Diálogo nativo y escritura UTF-8; devuelve `true` si guardó o `false` si se canceló. |
-| `confirmLogicReplacement()` / `logic:confirm-replace` | Devuelve `save`, `discard` o `cancel` antes de reemplazar un Excel con lógicas. |
+| `confirmLogicReplacement()` / `logic:confirm-replace` | Devuelve `save`, `discard` o `cancel` antes de reemplazar un origen con lógicas. |
 
-Entre `main.js` y `worker.js`, las solicitudes `load`, `rows`, `report`,
-`report-entries`, `report-summary` y `report-toggle` llevan un `id`.
-El worker responde con el mismo `id` y un tipo `progress`, `loaded`, `rows`,
-`report`, `report-entries`, `report-summary`, `report-toggle` o `error`. Los errores incluyen
-`message` y la marca `validation`; si el proceso
-auxiliar termina, el principal rechaza las solicitudes pendientes. El parser
-devuelve `{ sheets: [{ name, headers, rows }] }`; el worker transforma las
-hojas a metadatos para la carga y conserva sus filas para consultas posteriores.
+Entre `main.js` y `worker.js`, las solicitudes `project-open`, `load`,
+`load-api`, `test-api`, `rows`, `report`, `report-entries`, `report-summary` y
+`report-toggle` llevan un `id`. El worker responde con el mismo `id` y un tipo
+`progress`, `loaded`, `tested`, `rows`, `report`, `report-entries`,
+`report-summary`, `report-toggle` o `error`. Los errores incluyen `message` y
+la marca `validation`; si el proceso auxiliar termina, el principal rechaza
+las solicitudes pendientes. El parser Excel devuelve
+`{ sheets: [{ name, headers, rows }] }`; el origen API devuelve una hoja con la
+misma forma. El worker transforma las hojas a metadatos para la carga y conserva
+sus filas para consultas posteriores.
+
+La base se abre en `TEMP/proyecto`, junto a la raíz de la aplicación (al
+empaquetar, junto al ejecutable); `MACROHIVE_PROJECT_DIR` permite indicar otro
+directorio base. Al guardar un origen nuevo, se reemplazan en una transacción
+el origen, las hojas y las filas anteriores. La tabla de origen conserva tipo,
+configuración y fecha de carga. Para API, esto incluye Authorization sin
+cifrado; la restauración de inicio lee SQLite y no vuelve a solicitar la API.
 
 ### Reglas del parser
 
@@ -275,9 +353,11 @@ hojas a metadatos para la carga y conserva sus filas para consultas posteriores.
 | Cambio deseado | Archivos y efectos a revisar |
 | --- | --- |
 | Validaciones, encabezados, fórmulas o valores de celdas | `excel-parser.js` y `test/parser.test.js`. Si cambia la forma de las filas o errores, revisar también `worker.js`, `main.js`, `preload.js` y `renderer.js`. Actualizar el texto de ayuda en `index.html` y la documentación si cambian las reglas visibles. |
+| Configuración, prueba, transformación o límites del origen API | `api-source.js` y `test/source.test.js`; mantener coherentes `source-view.js`, `renderer.js`, `preload.js`, los canales de `main.js` y los mensajes de `worker.js`. Actualizar la documentación si cambian los métodos, formato esperado, rutas, límites o resultados de **Tests**. |
 | Selección, arrastre o formatos admitidos | `renderer.js`, `preload.js` y `main.js`; el filtro del diálogo y la validación de extensión están en `main.js`. El parser y ExcelJS también deben admitir el formato. Actualizar ayuda, documentación y pruebas correspondientes. |
 | Canales IPC, argumentos, metadatos, progreso o errores | Mantener sincronizados `renderer.js`, `preload.js`, `main.js` y, cuando corresponda, el protocolo de `worker.js` y la salida del parser. Una modificación en un extremo del contrato afecta a los demás. |
 | Retención de datos, solicitudes de filas o ciclo de vida del worker | `worker.js` y `main.js`; revisar también la caché y el renderizado en `renderer.js`. El worker conserva las filas hasta una nueva carga o su terminación. |
+| Ubicación, esquema o transacciones de persistencia | `main.js` (directorio del proyecto), `db.js`, `worker.js` y `test/source.test.js`; mantener sincronizada la descripción de restauración al inicio y reemplazo del dataset. |
 | Editor, tablas, modales o expresiones de Lógicas | `logic-view.js` y `styles.css`; revisar el montaje y estado de sesión en `renderer.js` y los flujos de interfaz en `test/fixtures/ui-runner.cjs`. |
 | Cálculo o visualización de Reportes | `report-engine.js`, `worker.js`, `main.js`, `preload.js`, `report-view.js`, `renderer.js` y `styles.css`; revisar las pruebas del motor y el flujo IPC de reportes. |
 | Formato, validación o compatibilidad de Lógicas | `logic-model.js` y `test/logic-model.test.js`; mantener coherentes el editor, la importación/exportación, la versión y este mapa. Revisar `main.js`, `preload.js` y `test/fixtures/logic-ipc-runner.cjs` si cambian los diálogos o el intercambio de archivos. |
@@ -308,7 +388,7 @@ según la configuración de Forge y la plataforma. Las pruebas cubren el parser,
 el formato de lógicas, transiciones de interfaz con un puente simulado y la
 importación/exportación con IPC y archivos reales.
 
-## Mantener este mapa
+## Mantener este AGENTS.md
 
 Cuando un cambio altere una responsabilidad, ruta, contrato, dependencia, regla
 de validación o comando, actualizar las secciones afectadas de este documento

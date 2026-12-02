@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mci-logic-test-'));
+app.getAppPath = () => directory;
 process.env.MACROHIVE_PROJECT_DIR = path.join(directory, 'TEMP');
 const file = path.join(directory, 'logicas.json');
 dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });

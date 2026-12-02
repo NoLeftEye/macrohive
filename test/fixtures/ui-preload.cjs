@@ -12,6 +12,8 @@ const pendingReports = [];
 let reportCalls = 0;
 
 contextBridge.exposeInMainWorld('api', {
+  getSettings: async () => ({ appearance: { accentColor: '#007acc' } }),
+  setAccentColor: async (accentColor) => ({ appearance: { accentColor } }),
   pickFile: async () => 'C:\\ejemplo.xlsx',
   pathForFile: () => 'C:\\ejemplo.xlsx',
   loadExcel: () => {

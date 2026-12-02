@@ -23,6 +23,26 @@ function updateStatus() {
   if (status) status.textContent = state.status;
 }
 
+function accentText(color) {
+  const rgb = color.match(/[0-9a-f]{2}/gi).map((part) => parseInt(part, 16) / 255)
+    .map((value) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2] > 0.179 ? '#000000' : '#ffffff';
+}
+
+function applySettings(settings) {
+  state.settings = settings;
+  const color = settings.appearance.accentColor.toLowerCase();
+  const root = document.documentElement.style;
+  root.setProperty('--accent', color);
+  const text = accentText(color);
+  root.setProperty('--accent-text', text);
+  root.setProperty('--accent-hover', color === '#007acc' ? '#1c8ad6' :
+    `color-mix(in srgb, ${color} 89%, ${text === '#000000' ? 'white' : 'black'})`);
+  root.setProperty('--accent-drop', color === '#007acc' ? '#094771' : `color-mix(in srgb, ${color} 35%, #1e1e1e)`);
+  const input = $('accent-color');
+  if (input) input.value = color;
+}
+
 function sourceLabel(source) {
   if (!source) return '';
   return source.type === 'api' ? source.config.url : source.config.fileName || 'Excel';
@@ -97,6 +117,7 @@ window.api.onProgress((p) => {
 });
 
 function showSection(name, force = false) {
+  if (!state.settings) return;
   if (name === activeSection && !force) return;
   disposeSection();
   const section = $('section');
@@ -116,9 +137,11 @@ function showSection(name, force = false) {
     disposeSection = mountLogic(section, state, { showError, exportLogics });
   } else if (name === 'reports') {
     disposeSection = mountReports(section, state);
+  } else if (name === 'settings') {
+    disposeSection = mountSettings(section, state, applySettings, showError);
   } else {
     const title = document.createElement('h1');
-    title.textContent = { source: 'Origen de datos', typing: 'Tipado de datos', settings: 'Configuración', analysis: 'Análisis' }[name];
+    title.textContent = { typing: 'Tipado de datos', analysis: 'Análisis' }[name];
     section.className = 'placeholder';
     section.append(title);
     if (name === 'analysis') {
@@ -399,5 +422,13 @@ async function init() {
   else if (['source', 'excel', 'logic', 'reports'].includes(activeSection)) showSection(activeSection, true);
 }
 
-showSection('source');
-init();
+async function start() {
+  try {
+    applySettings(await window.api.getSettings());
+    showSection('source');
+    await init();
+  } catch (error) {
+    showError(error.message);
+  }
+}
+start();

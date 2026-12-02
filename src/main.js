@@ -1,6 +1,7 @@
 const { app, BrowserWindow, dialog, ipcMain, utilityProcess } = require('electron');
 const fs = require('fs/promises');
 const path = require('path');
+const { loadSettings, validAccent, writeSettings } = require('./settings');
 
 app.setName('Macrohive');
 
@@ -8,6 +9,13 @@ let win = null;
 let worker = null;
 let seq = 0;
 const pending = new Map();
+let settings;
+let settingsFile;
+
+function settingsError(error) {
+  dialog.showErrorBox('Error de configuración', `No se pudo acceder a Macrohive.config.json: ${error.message}`);
+  app.exit(1);
+}
 
 // TEMP vive en la raíz de la app (junto al ejecutable cuando está empaquetada).
 function projectDir() {
@@ -118,6 +126,20 @@ ipcMain.handle('project:open', async () => {
   }
 });
 
+ipcMain.handle('settings:get', () => settings);
+ipcMain.handle('settings:set-accent', (_event, color) => {
+  if (!validAccent(color)) throw new Error('El color de acento no es válido.');
+  const next = { ...settings, appearance: { ...settings.appearance, accentColor: color.toLowerCase() } };
+  try {
+    writeSettings(settingsFile, next);
+    settings = next;
+    return settings;
+  } catch (error) {
+    settingsError(error);
+    throw error;
+  }
+});
+
 ipcMain.handle('excel:rows', async (_e, { sheet, start, count, sort }) => {
   const res = await request({ type: 'rows', sheet, start, count, sort });
   return res.rows;
@@ -183,7 +205,21 @@ ipcMain.handle('logic:confirm-replace', async () => {
   return ['save', 'discard', 'cancel'][result.response];
 });
 
-app.whenReady().then(createWindow);
+app.whenReady().then(() => {
+  const root = app.isPackaged ? path.dirname(process.execPath) : app.getAppPath();
+  settingsFile = path.join(root, 'Macrohive.config.json');
+  try {
+    const result = loadSettings(settingsFile);
+    settings = result.settings;
+    if (result.recovered) {
+      dialog.showErrorBox('Configuración restablecida',
+        'Macrohive.config.json estaba dañado o no era válido. Se ha restablecido la configuración predeterminada.');
+    }
+    createWindow();
+  } catch (error) {
+    settingsError(error);
+  }
+});
 app.on('window-all-closed', () => {
   worker?.kill();
   if (process.platform !== 'darwin') app.quit();

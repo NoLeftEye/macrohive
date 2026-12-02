@@ -7,6 +7,7 @@ const ExcelJS = require('exceljs');
 const JSZip = require(require.resolve('jszip', { paths: [require.resolve('exceljs')] }));
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mci-report-test-'));
+app.getAppPath = () => directory;
 process.env.MACROHIVE_PROJECT_DIR = path.join(directory, 'TEMP');
 const excelFile = path.join(directory, 'datos.xlsx');
 const logicFile = path.join(directory, 'logicas.json');

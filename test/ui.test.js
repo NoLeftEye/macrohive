@@ -1,19 +1,51 @@
 const test = require('node:test');
+const assert = require('node:assert/strict');
 const { execFile } = require('node:child_process');
 const path = require('node:path');
+const fs = require('node:fs');
+const os = require('node:os');
 
-async function runElectronFixture(name) {
+async function runElectronFixture(name, extraEnv = {}, expectedExit = 0) {
   const electron = require('electron');
   const runner = path.join(__dirname, 'fixtures', name);
-  const env = { ...process.env };
+  const env = { ...process.env, ...extraEnv };
   delete env.ELECTRON_RUN_AS_NODE;
   await new Promise((resolve, reject) => {
     execFile(electron, [runner], { env, timeout: 30000 }, (error, stdout, stderr) => {
-      if (error) reject(new Error(`${error.message}\n${stdout}\n${stderr}`));
-      else resolve();
+      if ((!error && expectedExit === 0) || (error && error.code === expectedExit)) resolve();
+      else reject(new Error(`${error?.message || 'Código de salida inesperado'}\n${stdout}\n${stderr}`));
     });
   });
 }
+
+test('guarda y restaura el color de acento entre ejecuciones', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'macrohive-settings-ui-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const env = { MACROHIVE_SETTINGS_TEST_DIR: directory };
+  await runElectronFixture('settings-ipc-runner.cjs', { ...env, MACROHIVE_SETTINGS_TEST_MODE: 'write' });
+  await runElectronFixture('settings-ipc-runner.cjs', { ...env, MACROHIVE_SETTINGS_TEST_MODE: 'read' });
+});
+
+test('avisa y restablece una configuración corrupta al iniciar', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'macrohive-settings-ui-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  fs.writeFileSync(path.join(directory, 'Macrohive.config.json'), '{');
+  await runElectronFixture('settings-ipc-runner.cjs', {
+    MACROHIVE_SETTINGS_TEST_DIR: directory, MACROHIVE_SETTINGS_TEST_MODE: 'corrupt',
+  });
+});
+
+test('informa y termina cuando falla la lectura o escritura de la configuración', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'macrohive-settings-ui-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const env = { MACROHIVE_SETTINGS_TEST_DIR: directory };
+  await runElectronFixture('settings-ipc-runner.cjs', { ...env, MACROHIVE_SETTINGS_TEST_MODE: 'read-error' }, 1);
+  assert.match(JSON.parse(fs.readFileSync(path.join(directory, 'messages.json'))).message, /lectura denegada/);
+  fs.writeFileSync(path.join(directory, 'Macrohive.config.json'), '{"appearance":{"accentColor":"#007acc"}}');
+  await runElectronFixture('settings-ipc-runner.cjs', { ...env, MACROHIVE_SETTINGS_TEST_MODE: 'write-error' }, 1);
+  assert.match(JSON.parse(fs.readFileSync(path.join(directory, 'messages.json'))).message, /escritura denegada/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(directory, 'Macrohive.config.json'))).appearance.accentColor, '#007acc');
+});
 
 test('desmonta y restaura secciones durante cargas y renderizados', async () => {
   await runElectronFixture('ui-runner.cjs');

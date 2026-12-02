@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('api', {
   loadApi: (config) => ipcRenderer.invoke('api:load', config),
   testApi: (config) => ipcRenderer.invoke('api:test', config),
   openProject: () => ipcRenderer.invoke('project:open'),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setAccentColor: (color) => ipcRenderer.invoke('settings:set-accent', color),
   getRows: (sheet, start, count, sort = null) => ipcRenderer.invoke('excel:rows', { sheet, start, count, sort }),
   createReport: (logic) => ipcRenderer.invoke('report:create', logic),
   getReportEntries: (reportId, sheet, start, count) =>

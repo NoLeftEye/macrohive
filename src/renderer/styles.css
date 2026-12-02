@@ -1,6 +1,7 @@
 :root {
   --bg: #1e1e1e; --bg2: #252526; --bg3: #2d2d30; --border: #3c3c3c;
-  --fg: #cccccc; --muted: #858585; --accent: #007acc; --row-h: 24px;
+  --fg: #cccccc; --muted: #858585; --accent: #007acc; --accent-text: #fff;
+  --accent-hover: #1c8ad6; --accent-drop: #094771; --row-h: 24px;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
@@ -57,6 +58,14 @@ body { display: flex; flex-direction: column; }
 .placeholder p { color: var(--muted); }
 
 .logic-workspace { display: flex; overflow: hidden; }
+.settings-workspace { display: flex; overflow: hidden; }
+.settings-group { padding-left: 14px; }
+.settings-content { flex: 1; min-width: 0; overflow: auto; padding: 24px; }
+.settings-content h2 { margin: 0 0 24px; font-size: 18px; font-weight: 500; }
+.settings-color { display: block; margin-bottom: 8px; }
+#accent-color { width: 64px; height: 36px; padding: 2px; background: var(--bg3);
+  border: 1px solid var(--border); cursor: pointer; }
+#accent-color:focus-visible { outline: 1px solid var(--accent); }
 .logic-sidebar { flex: 0 0 240px; min-width: 0; display: flex; flex-direction: column;
   background: var(--bg2); border-right: 1px solid var(--border); }
 .logic-sidebar-heading { flex: none; display: flex; align-items: center; justify-content: space-between;
@@ -96,7 +105,7 @@ body { display: flex; flex-direction: column; }
 .report-toolbar { flex: none; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 8px;
   background: var(--bg2); border: 1px solid var(--border); border-bottom: 2px solid var(--accent); }
 .report-toolbar button { white-space: nowrap; }
-.report-toolbar button.active { background: var(--accent); color: #fff; }
+.report-toolbar button.active { background: var(--accent); color: var(--accent-text); }
 .report-sheet-select { min-width: 0; max-width: 240px; height: 28px; padding: 3px 7px; color: var(--fg);
   background: #3c3c3c; border: 1px solid #555; border-radius: 2px; font: inherit; }
 .report-message { margin: 16px 0; }
@@ -166,11 +175,11 @@ body { display: flex; flex-direction: column; }
 
 #welcome { flex: 1; display: grid; place-items: center; }
 .drop { text-align: center; padding: 48px 64px; border: 2px dashed var(--border); border-radius: 8px; }
-.drop.over { border-color: var(--accent); background: #094771; }
+.drop.over { border-color: var(--accent); background: var(--accent-drop); }
 .drop h1 { font-weight: 300; margin: 0 0 16px; }
 code { font-family: Consolas, "Courier New", monospace; color: #ce9178; }
-button { background: var(--accent); color: #fff; border: 0; padding: 6px 16px; border-radius: 2px; cursor: pointer; font: inherit; }
-button:hover { background: #1c8ad6; }
+button { background: var(--accent); color: var(--accent-text); border: 0; padding: 6px 16px; border-radius: 2px; cursor: pointer; font: inherit; }
+button:hover { background: var(--accent-hover); }
 button:disabled { opacity: .6; cursor: default; }
 .hint { color: var(--muted); font-size: 12px; }
 .status { color: #4ec9b0; min-height: 1em; }
@@ -222,12 +231,13 @@ button.secondary:hover { background: #3a3a3d; }
 .sort-header[data-direction="desc"]::after { content: "\25bc"; margin-left: auto; }
 #head .row { height: 28px; line-height: 28px; font-weight: 600; }
 
-#statusbar { flex: none; height: 28px; display: flex; align-items: stretch; background: var(--accent); color: #fff; }
+#statusbar { flex: none; height: 28px; display: flex; align-items: stretch; background: var(--accent); color: var(--accent-text); }
 #tabs { flex: 1 1 0; min-width: 0; display: flex; overflow-x: hidden; scrollbar-width: none; }
 .tab { flex: none; padding: 0 14px; line-height: 28px; cursor: pointer; white-space: nowrap; opacity: .8; }
 .tab.active { background: var(--bg); color: var(--fg); opacity: 1; }
 .tab:hover { background: var(--bg3); }
-.tabs-nav { flex: none; width: 26px; padding: 0; border-radius: 0; background: transparent; color: #fff; }
+.tab:not(.active):hover { color: #fff; }
+.tabs-nav { flex: none; width: 26px; padding: 0; border-radius: 0; background: transparent; color: inherit; }
 .tabs-nav:hover { background: rgba(255,255,255,.18); }
 #summary { flex: none; display: flex; align-items: center; gap: 14px; padding: 0 12px; white-space: nowrap;
   border-left: 1px solid rgba(255,255,255,.3); }
