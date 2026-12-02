@@ -4,30 +4,49 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>MCI Auditor</title>
+  <title>Macrohive</title>
   <link rel="stylesheet" href="../../node_modules/@vscode/codicons/dist/codicon.css" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header id="topbar">
-    <span class="app-title">MCI Auditor</span>
+    <button id="menu-button" class="icon-button" type="button" aria-label="Menú principal" aria-haspopup="menu" aria-expanded="false">
+      <span class="codicon codicon-menu" aria-hidden="true"></span>
+    </button>
+    <span class="app-title">Macrohive</span>
+    <div id="app-menu" role="menu" aria-label="Menú principal" hidden>
+      <button type="button" role="menuitem" disabled>Nuevo Proyecto</button>
+      <button type="button" role="menuitem" disabled>Guardar Proyecto</button>
+      <div role="separator"></div>
+      <button type="button" role="menuitem" disabled>Recargar origen de datos</button>
+      <button type="button" role="menuitem" disabled>Nuevo origen de datos</button>
+    </div>
     <div id="searchbox">
       <input id="search" type="text" aria-label="Búsqueda" placeholder="Buscar o ejecutar una función…" autocomplete="off" />
     </div>
   </header>
   <div class="workspace">
     <nav id="sidebar" aria-label="Secciones">
-      <button class="nav-button active" type="button" data-section="excel" aria-label="Excel" aria-current="page">
-        <span class="codicon codicon-table" aria-hidden="true"></span><span class="tooltip" role="tooltip">Excel</span>
+      <button class="nav-button" type="button" data-section="source" aria-label="Origen de datos">
+        <span class="codicon codicon-database" aria-hidden="true"></span><span class="tooltip" role="tooltip">Origen de datos</span>
+      </button>
+      <button class="nav-button" type="button" data-section="typing" aria-label="Tipado de datos">
+        <span class="codicon codicon-type-hierarchy" aria-hidden="true"></span><span class="tooltip" role="tooltip">Tipado de datos</span>
+      </button>
+      <button class="nav-button active" type="button" data-section="excel" aria-label="Vista de datos" aria-current="page">
+        <span class="codicon codicon-table" aria-hidden="true"></span><span class="tooltip" role="tooltip">Vista de datos</span>
       </button>
       <button class="nav-button" type="button" data-section="logic" aria-label="Lógicas">
         <span class="codicon codicon-symbol-operator" aria-hidden="true"></span><span class="tooltip" role="tooltip">Lógicas</span>
       </button>
+      <button class="nav-button" type="button" data-section="reports" aria-label="Reportes">
+        <span class="codicon codicon-file-text" aria-hidden="true"></span><span class="tooltip" role="tooltip">Reportes</span>
+      </button>
       <button class="nav-button" type="button" data-section="analysis" aria-label="Análisis">
         <span class="codicon codicon-graph" aria-hidden="true"></span><span class="tooltip" role="tooltip">Análisis</span>
       </button>
-      <button class="nav-button" type="button" data-section="reports" aria-label="Reportes">
-        <span class="codicon codicon-file-text" aria-hidden="true"></span><span class="tooltip" role="tooltip">Reportes</span>
+      <button class="nav-button" type="button" data-section="settings" aria-label="Configuración">
+        <span class="codicon codicon-settings-gear" aria-hidden="true"></span><span class="tooltip" role="tooltip">Configuración</span>
       </button>
     </nav>
     <main id="section" aria-label="Contenido"></main>

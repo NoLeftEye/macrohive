@@ -1,6 +1,6 @@
 const LogicModel = (() => {
   const FORMAT = 'mci-auditor-logic';
-  const VERSION = 1;
+  const VERSION = 2;
   const OPERATORS = ['=', '!=', '>', '<', '>=', '<='];
   const MEASURES = ['count', 'sum', 'average', 'min', 'max'];
   const JOINS = ['AND', 'OR'];
@@ -51,14 +51,80 @@ const LogicModel = (() => {
     return `Lógica ${number}`;
   }
 
-  function makeDocument(logics, kind) {
+  function cleanLogic(logic) {
+    return {
+      name: logic.name,
+      groups: logic.groups.map(({ sheet, column }) => ({ sheet, column })),
+      measures: logic.measures.map(({ operation, sheet, column }) => ({ operation, sheet, column })),
+      conditions: logic.conditions.map(({ sheet, column, operator, value, join }) =>
+        ({ sheet, column, operator, value, join })),
+    };
+  }
+
+  function copyLogic(project, logic) {
+    if (!project.logics.includes(logic)) throw new Error('La lógica seleccionada no está disponible.');
+    const names = new Set(project.logics.map((item) => item.name.trim().toLowerCase()));
+    let name = `${logic.name} (copia)`;
+    let number = 2;
+    while (names.has(name.trim().toLowerCase())) name = `${logic.name} (copia ${number++})`;
+    const copy = { ...cleanLogic(logic), name, id: newId(project), folderId: logic.folderId,
+      order: siblings(project, logic.folderId).length };
+    project.logics.push(copy);
+    moveItem(project, copy, copy.folderId, logic.order + 1);
+    return copy;
+  }
+
+  function validateFolders(folders) {
+    const names = new Set();
+    for (const folder of folders) {
+      if (!isObject(folder) || typeof folder.name !== 'string' || !folder.name.trim()) {
+        throw new Error('El nombre del grupo no puede estar vacío.');
+      }
+      const key = folder.name.trim().toLowerCase();
+      if (names.has(key)) throw new Error(`Ya existe un grupo con el nombre ${JSON.stringify(folder.name.trim())}.`);
+      names.add(key);
+    }
+  }
+
+  function validateProject(logics, folders) {
+    if (!Array.isArray(logics) || !Array.isArray(folders)) throw new Error('El documento lógico no es válido.');
+    logics.forEach(validateLogic);
+    validateNames(logics);
+    validateFolders(folders);
+    const ids = new Set();
+    for (const item of [...folders, ...logics]) {
+      if (typeof item.id !== 'string' || !item.id || ids.has(item.id) ||
+          !Number.isSafeInteger(item.order) || item.order < 0) {
+        throw new Error('Los identificadores u órdenes del proyecto no son válidos.');
+      }
+      ids.add(item.id);
+    }
+    const folderIds = new Set(folders.map((folder) => folder.id));
+    if (logics.some((logic) => logic.folderId !== null && !folderIds.has(logic.folderId))) {
+      throw new Error('Una lógica hace referencia a un grupo inexistente.');
+    }
+    for (const folderId of [null, ...folderIds]) {
+      const siblings = [...(folderId === null ? folders : []), ...logics.filter((logic) => logic.folderId === folderId)];
+      const orders = siblings.map((item) => item.order).sort((a, b) => a - b);
+      if (orders.some((order, index) => order !== index)) throw new Error('El orden del proyecto no es válido.');
+    }
+  }
+
+  function makeDocument(logics, kind, folders = []) {
     if (!Array.isArray(logics) || !['logic', 'document'].includes(kind) ||
         (kind === 'logic' && logics.length !== 1)) {
       throw new Error('El documento lógico no es válido.');
     }
-    logics.forEach(validateLogic);
-    validateNames(logics);
-    return { format: FORMAT, version: VERSION, kind, logics };
+    if (kind === 'logic') {
+      validateLogic(logics[0]);
+      return { format: FORMAT, version: VERSION, kind, logics: [cleanLogic(logics[0])] };
+    }
+    validateProject(logics, folders);
+    return {
+      format: FORMAT, version: VERSION, kind,
+      folders: folders.map(({ id, name, order }) => ({ id, name, order })),
+      logics: logics.map((logic) => ({ ...cleanLogic(logic), id: logic.id, folderId: logic.folderId, order: logic.order })),
+    };
   }
 
   function parseDocument(text) {
@@ -69,17 +135,72 @@ const LogicModel = (() => {
       if (error instanceof SyntaxError) throw new Error('El archivo no contiene JSON válido.');
       throw error;
     }
-    if (!isObject(document) || document.format !== FORMAT || document.version !== VERSION) {
+    if (!isObject(document) || document.format !== FORMAT || ![1, VERSION].includes(document.version)) {
       throw new Error('Formato o versión de documento lógico no compatible.');
     }
-    const checked = makeDocument(document.logics, document.kind);
-    return checked.logics.map((logic) => ({
-      name: logic.name,
-      groups: logic.groups.map(({ sheet, column }) => ({ sheet, column })),
-      measures: logic.measures.map(({ operation, sheet, column }) => ({ operation, sheet, column })),
-      conditions: logic.conditions.map(({ sheet, column, operator, value, join }) =>
-        ({ sheet, column, operator, value, join })),
+    if (!['logic', 'document'].includes(document.kind) || !Array.isArray(document.logics)) {
+      throw new Error('El documento lógico no es válido.');
+    }
+    if (document.version === 1 || document.kind === 'logic') {
+      if (document.logics.length !== 1) throw new Error('Solo se admite una lógica en este archivo.');
+      validateLogic(document.logics[0]);
+      return { folders: [], logics: [{ ...cleanLogic(document.logics[0]), id: 'legacy', folderId: null, order: 0 }] };
+    }
+    validateProject(document.logics, document.folders);
+    if (!document.logics.length && !document.folders.length) throw new Error('El documento está vacío.');
+    return {
+      folders: document.folders.map(({ id, name, order }) => ({ id, name, order })),
+      logics: document.logics.map((logic) => ({ ...cleanLogic(logic), id: logic.id, folderId: logic.folderId, order: logic.order })),
+    };
+  }
+
+  function siblings(project, folderId) {
+    return [...(folderId === null ? project.folders : []),
+      ...project.logics.filter((logic) => logic.folderId === folderId)].sort((a, b) => a.order - b.order);
+  }
+
+  function newId(project) {
+    const ids = new Set([...project.folders, ...project.logics].map((item) => item.id));
+    let index = 1;
+    while (ids.has(`item-${index}`)) index++;
+    return `item-${index}`;
+  }
+
+  function moveItem(project, item, folderId, position) {
+    const isFolder = project.folders.includes(item);
+    if ((!isFolder && !project.logics.includes(item)) || (isFolder && folderId !== null) ||
+        (folderId !== null && !project.folders.some((folder) => folder.id === folderId))) {
+      throw new Error('El destino del movimiento no es válido.');
+    }
+    const oldFolder = isFolder ? null : item.folderId;
+    const oldSiblings = siblings(project, oldFolder).filter((entry) => entry !== item);
+    oldSiblings.forEach((entry, index) => { entry.order = index; });
+    if (!isFolder) item.folderId = folderId;
+    const target = oldFolder === folderId ? oldSiblings : siblings(project, folderId).filter((entry) => entry !== item);
+    target.splice(Math.max(0, Math.min(position, target.length)), 0, item);
+    target.forEach((entry, index) => { entry.order = index; });
+  }
+
+  function importProject(project, imported) {
+    validateProject(imported.logics, imported.folders);
+    validateNames([...project.logics, ...imported.logics]);
+    validateFolders([...project.folders, ...imported.folders]);
+    const offset = siblings(project, null).length;
+    const ids = new Map();
+    const existing = { folders: [...project.folders], logics: [...project.logics] };
+    for (const item of [...imported.folders, ...imported.logics]) {
+      const id = newId(existing);
+      ids.set(item.id, id);
+      existing.folders.push({ id });
+    }
+    const folders = imported.folders.map((folder) => ({ ...folder, id: ids.get(folder.id), order: folder.order + offset }));
+    const logics = imported.logics.map((logic) => ({
+      ...logic, id: ids.get(logic.id), folderId: logic.folderId === null ? null : ids.get(logic.folderId),
+      order: logic.order + (logic.folderId === null ? offset : 0),
     }));
+    project.folders.push(...folders);
+    project.logics.push(...logics);
+    return logics;
   }
 
   function incompatibilities(logic, sheets) {
@@ -101,7 +222,8 @@ const LogicModel = (() => {
     return `[${JSON.stringify(sheet)}][${JSON.stringify(column)}]`;
   }
 
-  return { OPERATORS, MEASURES, makeDocument, parseDocument, incompatibilities, formatReference, validateNames, availableName };
+  return { OPERATORS, MEASURES, makeDocument, parseDocument, incompatibilities, formatReference, validateNames,
+    validateFolders, validateProject, availableName, copyLogic, siblings, newId, moveItem, importProject };
 })();
 
 if (typeof module !== 'undefined') module.exports = LogicModel;

@@ -2,7 +2,7 @@
 
 Esta guía ayuda a personas y agentes a localizar responsabilidades, seguir el
 flujo de datos y valorar el impacto de un cambio. Describe el código actual:
-MCI Auditor es una aplicación Electron que abre archivos `.xlsx`, valida sus
+Macrohive es una aplicación Electron que abre archivos `.xlsx`, valida sus
 hojas y muestra sus filas en una cuadrícula virtualizada.
 
 ## Dónde está cada cosa
@@ -24,6 +24,7 @@ hojas y muestra sus filas en una cuadrícula virtualizada.
 | [`src/renderer/styles.css`](../src/renderer/styles.css) | Apariencia y dimensiones de la interfaz y la cuadrícula. |
 | [`src/worker/worker.js`](../src/worker/worker.js) | Proceso auxiliar: recibe solicitudes, conserva los datos de las hojas y devuelve metadatos o filas. |
 | [`src/worker/report-engine.js`](../src/worker/report-engine.js) | Evaluación de filtros, agrupaciones, medidas y consulta acotada de resultados. |
+| [`src/worker/sort.js`](../src/worker/sort.js) | Comparación estable de filas por tipo, con vacíos al final. |
 | [`src/worker/excel-parser.js`](../src/worker/excel-parser.js) | Lectura con ExcelJS, validación y conversión de celdas. |
 | [`test/parser.test.js`](../test/parser.test.js) | Pruebas del parser con archivos Excel generados durante las pruebas. |
 | [`test/logic-model.test.js`](../test/logic-model.test.js) | Pruebas del formato lógico y compatibilidad de referencias. |
@@ -75,15 +76,24 @@ privilegiadas mediante el puente de `preload.js`, no importando módulos de Node
    almacenadas y el renderer mantiene una caché y dibuja solo el intervalo
    visible más un margen.
 
-La barra lateral mantiene una sola sección montada: Excel, Lógicas, Análisis o
-Reportes. Análisis es un ejemplo y el campo superior aún no ejecuta búsquedas.
-Al salir de Excel se desmonta su DOM, se retiran sus escuchadores, se cancela
+La barra lateral mantiene una sola sección montada: Origen de datos, Tipado de
+datos, Vista de datos, Lógicas, Reportes, Configuración o Análisis. Las tres
+secciones nuevas están vacías, Análisis es un ejemplo y el campo superior aún
+no ejecuta búsquedas. El menú junto al título muestra acciones pendientes, deshabilitadas.
+Al salir de la vista de datos se desmonta su DOM, se retiran sus escuchadores, se cancela
 el renderizado programado y se invalida cualquier respuesta pendiente; además,
 se vacía la caché de bloques del renderer. Se conservan el libro en el worker,
 sus metadatos y la hoja seleccionada para volver sin analizarlo de nuevo. Por
 tanto, la memoria de las filas del worker no se libera al cambiar de sección.
 En Windows el overlay de Electron proporciona los controles nativos de ventana;
 en otras plataformas se conserva la barra de título nativa.
+
+En la vista de datos cada encabezado alterna ascendente, descendente y orden
+original. El orden se conserva por hoja durante la sesión y se reinicia al cargar
+otro libro. El worker ordena todas las filas sin modificar las originales; el índice
+mostrado corresponde a la posición en la vista ordenada. Los números, booleanos y
+textos se ordenan por tipo, con comparación de texto en español y numérica; los
+vacíos van al final en ambas direcciones y los empates mantienen el orden original.
 
 ### Lógicas
 
@@ -97,13 +107,21 @@ conteo por hoja, suma, promedio, mínimo y máximo. Las condiciones usan `=`,
 se unen con Y/O. Y tiene precedencia sobre O. El valor se conserva literalmente
 como texto, sin evaluación ni conversión de tipos en esta etapa.
 
-El árbol «Proyecto» agrupa las lógicas y la barra lateral permite crearlas,
-importarlas o exportar el documento. Las tablas resumen agrupaciones, medidas
-y filtros. Sus formularios modales muestran una expresión del borrador; para
+El árbol «Proyecto» contiene lógicas y grupos de un nivel. La barra lateral permite
+crear, renombrar y eliminar grupos; al eliminar un grupo se confirman y eliminan
+también sus lógicas. Se pueden mover lógicas con el selector de grupo o arrastrándolas
+y ordenar los elementos entre hermanos mediante arrastre o flechas. Las tablas resumen
+agrupaciones, medidas y filtros; las agrupaciones y medidas pueden reordenarse por
+separado mediante arrastre o flechas, mientras que los filtros no se reordenan.
+Sus formularios modales muestran una expresión del borrador; para
 filtros también muestran la expresión completa con la precedencia de Y sobre O.
 Los cambios se aplican al guardar; cancelar o cerrar el modal los descarta.
-El encabezado permite renombrar, exportar individualmente o eliminar la lógica
-seleccionada. Cada fila de las tablas permite editar o quitar su elemento.
+El encabezado permite renombrar, copiar, exportar individualmente o eliminar la lógica
+seleccionada. La copia recibe un nombre único, se inserta junto a la original en el
+mismo grupo y sus agrupaciones, medidas y filtros se editan de forma independiente.
+Cada fila de las tablas permite editar o quitar su elemento. La barra inferior de
+Excel muestra la cantidad de grupos de proyecto, además de las lógicas y los datos de
+la hoja activa.
 
 Las lógicas y la selección se guardan en el estado de `renderer.js` durante la
 sesión; no se guardan automáticamente en disco. Al salir de la sección se
@@ -112,17 +130,26 @@ desmontan su DOM y sus escuchadores, pero las lógicas permanecen en ese estado.
 `logic-model.js` valida y comprueba referencias. La sección no solicita filas
 al worker ni procesa el Excel.
 
-El formato JSON contiene `format: "mci-auditor-logic"`, `version: 1`,
-`kind: "logic" | "document"` y un arreglo `logics`. Los campos de cada lógica
+El formato JSON contiene `format: "mci-auditor-logic"`, `version: 2`,
+`kind: "logic" | "document"` y un arreglo `logics`. Un documento completo incluye
+`folders`, con `{ id, name, order }`, y cada lógica incluye `id`, `folderId` (nulo
+para la raíz) y `order`. Los órdenes son índices consecutivos entre hermanos: grupos
+y lógicas sin grupo comparten la raíz; cada grupo ordena sus propias lógicas.
+Se conservan grupos vacíos. Una exportación individual omite estos metadatos de
+organización. Los campos del plano de cada lógica
 son `name`, `groups`, `measures` y `conditions`; los elementos usan `sheet` y
 `column` separados. Una medida de conteo usa `operation: "count"` y `column`
 vacía; las demás usan `sum`, `average`, `min` o `max`. Cada condición incluye
 `operator`, `value` y `join` (`AND` o `OR`); el conector de la primera se
 ignora. La importación valida estructura y versión antes de añadir lógicas,
-sin reemplazar las existentes. Los nombres deben ser únicos ignorando espacios
-exteriores y mayúsculas/minúsculas; se rechaza toda la importación ante cualquier
-conflicto, y los cambios de nombre inválidos se revierten. `kind: "logic"` exige exactamente una lógica;
-un documento importado no puede estar vacío. Los nombres deben contener texto
+sin reemplazar las existentes y conserva el orden importado al final de la raíz.
+Los nombres de lógicas y de grupos deben ser únicos dentro de su respectiva categoría,
+ignorando espacios exteriores y mayúsculas/minúsculas; se rechaza toda la importación
+ante cualquier conflicto. Los cambios de nombre inválidos se revierten.
+`kind: "logic"` exige exactamente una lógica; un documento importado puede contener
+solo grupos vacíos, pero no estar completamente vacío. De la versión 1 solo se acepta
+un archivo con exactamente una lógica, que se añade sin grupo al final de la raíz.
+Los nombres deben contener texto
 y las referencias deben tener hoja y, salvo el conteo, columna no vacías.
 Los archivos se limitan a 10 MB.
 
@@ -131,7 +158,7 @@ Ejemplo de una lógica exportada:
 ```json
 {
   "format": "mci-auditor-logic",
-  "version": 1,
+  "version": 2,
   "kind": "logic",
   "logics": [{
     "name": "Resumen de ventas",
@@ -151,15 +178,16 @@ Ejemplo de una lógica exportada:
 La compatibilidad comprueba nombres exactos de hojas y columnas contra los
 metadatos cargados. Las referencias faltantes se indican, pero no se descarta
 la lógica: puede exportarse o corregirse. La comprobación no valida tipos,
-valores ni la forma de combinar hojas. Al cambiar de Excel se ofrece guardar
-todo el documento o descartarlo; cancelar el diálogo o el guardado conserva el
+valores ni la forma de combinar hojas. Al cambiar de Excel con lógicas o grupos
+se ofrece guardar todo el documento o descartarlo; cancelar el diálogo o el guardado conserva el
 Excel y las lógicas actuales. Si se continúa, las lógicas se limpian antes de
 analizar el nuevo archivo, incluso si la carga falla. Una carga inicial permite
 importar primero un documento lógico y comprobarlo cuando se abre el Excel.
 
 ### Reportes
 
-Cada nombre de lógica identifica una entrada en el árbol Proyecto. Seleccionarla
+El árbol Proyecto muestra los grupos y el mismo orden que Lógicas, sin controles
+de edición ni arrastre. Cada nombre de lógica identifica una entrada. Seleccionarla
 solicita al worker un resultado actualizado; una lógica sin referencias necesita
 configurarse antes. Se validan todas las referencias antes de mostrar resultados.
 Cada hoja referenciada produce una sección independiente, sin unión entre hojas:
@@ -172,6 +200,10 @@ muestra una fila por combinación única de grupos, con una columna por grupo y
 otra por medida (`Tipo-Columna`; el conteo usa `Conteo-filas`). Sin grupos,
 muestra las medidas totales en una fila, incluso si ninguna fila cumple los
 filtros. Sin grupos ni medidas indica que no hay datos que resumir.
+Los encabezados de Resumen alternan orden ascendente, descendente y original.
+El orden se aplica a todas las combinaciones antes de paginarlas, se conserva por
+hoja al cambiar entre Resumen y Detalle y se reinicia al regenerar el reporte.
+Detalle no se reordena.
 
 En Detalle, los grupos siguen el orden de la lógica y la primera aparición de
 cada valor; pueden expandirse para ver grupos anidados y las filas filtradas
@@ -203,10 +235,10 @@ Exportar reportes queda pendiente; exportar lógicas sigue estando disponible.
 | `pathForFile(file)` | Obtiene en preload la ruta de un archivo arrastrado mediante `webUtils`. |
 | `loadExcel(filePath)` / `excel:load` | Devuelve `{ ok: true, fileName, sheets }` o `{ ok: false, validation, message }`. Cada hoja de `sheets` tiene `{ name, headers, rowCount }`. |
 | `onProgress(callback)` / `excel:progress` | Entrega objetos `{ sheet, rows }`; la notificación final de cada hoja también contiene `done: true`. |
-| `getRows(sheet, start, count)` / `excel:rows` | Recibe el índice de hoja, inicio y cantidad; devuelve un arreglo de filas, cada una un arreglo de valores. |
+| `getRows(sheet, start, count, sort)` / `excel:rows` | Recibe el índice de hoja, inicio, cantidad y orden opcional `{ column, direction }`; devuelve un arreglo de filas, cada una un arreglo de valores. |
 | `createReport(logic)` / `report:create` | Valida y calcula el reporte; devuelve `{ reportId, sheets }` con metadatos, medidas y conteos por hoja. |
 | `getReportEntries(reportId, sheet, start, count)` / `report:entries` | Devuelve hasta 200 grupos o filas visibles de una hoja; rechaza reportes obsoletos. |
-| `getReportSummary(reportId, sheet, start, count)` / `report:summary` | Devuelve hasta 200 combinaciones de valores agrupados y sus medidas; rechaza reportes obsoletos. |
+| `getReportSummary(reportId, sheet, start, count, sort)` / `report:summary` | Devuelve hasta 200 combinaciones de valores agrupados y sus medidas, con orden opcional `{ column, direction }`; rechaza reportes obsoletos. |
 | `toggleReportGroup(reportId, sheet, groupId)` / `report:toggle` | Expande o contrae un grupo y devuelve el nuevo número de entradas visibles. |
 | `importLogics()` / `logic:import` | Diálogo nativo y lectura UTF-8 de JSON; devuelve texto o `null` si se cancela. |
 | `exportLogics(text)` / `logic:export` | Diálogo nativo y escritura UTF-8; devuelve `true` si guardó o `false` si se canceló. |

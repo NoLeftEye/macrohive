@@ -2,6 +2,8 @@ const { app, BrowserWindow, dialog, ipcMain, utilityProcess } = require('electro
 const fs = require('fs/promises');
 const path = require('path');
 
+app.setName('Macrohive');
+
 let win = null;
 let worker = null;
 let seq = 0;
@@ -76,8 +78,8 @@ ipcMain.handle('excel:load', async (event, filePath) => {
   }
 });
 
-ipcMain.handle('excel:rows', async (_e, { sheet, start, count }) => {
-  const res = await request({ type: 'rows', sheet, start, count });
+ipcMain.handle('excel:rows', async (_e, { sheet, start, count, sort }) => {
+  const res = await request({ type: 'rows', sheet, start, count, sort });
   return res.rows;
 });
 
@@ -91,8 +93,8 @@ ipcMain.handle('report:entries', async (_event, { reportId, sheet, start, count 
   return res.entries;
 });
 
-ipcMain.handle('report:summary', async (_event, { reportId, sheet, start, count }) => {
-  const res = await request({ type: 'report-summary', reportId, sheet, start, count });
+ipcMain.handle('report:summary', async (_event, { reportId, sheet, start, count, sort }) => {
+  const res = await request({ type: 'report-summary', reportId, sheet, start, count, sort });
   return res.entries;
 });
 
@@ -131,8 +133,8 @@ ipcMain.handle('logic:export', async (_event, text) => {
 ipcMain.handle('logic:confirm-replace', async () => {
   const result = await dialog.showMessageBox(win, {
     type: 'question',
-    message: '¿Deseas guardar las lógicas antes de cambiar de Excel?',
-    detail: 'Al cambiar de archivo se iniciará un conjunto de lógicas vacío.',
+    message: '¿Deseas guardar las lógicas y grupos antes de cambiar de Excel?',
+    detail: 'Al cambiar de archivo se iniciará un conjunto vacío de lógicas y grupos.',
     buttons: ['Guardar documento', 'Descartar', 'Cancelar'],
     defaultId: 0,
     cancelId: 2,

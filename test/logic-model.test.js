@@ -20,7 +20,7 @@ function example() {
 test('conserva referencias y valores literales al exportar e importar', () => {
   const logic = example();
   const serialized = JSON.stringify(model.makeDocument([logic], 'logic'));
-  assert.deepEqual(model.parseDocument(serialized), [logic]);
+  assert.deepEqual(model.parseDocument(serialized), { folders: [], logics: [{ ...logic, id: 'legacy', folderId: null, order: 0 }] });
   assert.equal(model.formatReference(logic.groups[0]), '["Ventas.2026"]["Artículo \\"principal\\""]');
   assert.deepEqual(model.incompatibilities(logic, [
     { name: 'Ventas.2026', headers: ['Artículo "principal"'] },
@@ -39,7 +39,7 @@ test('detecta hojas o columnas incompatibles sin confundir espacios y puntos', (
 
 test('rechaza documentos y condiciones inválidos antes de importar', () => {
   assert.throws(() => model.parseDocument('{'), /JSON válido/);
-  assert.throws(() => model.parseDocument(JSON.stringify({ format: 'mci-auditor-logic', version: 2 })), /versión/);
+  assert.throws(() => model.parseDocument(JSON.stringify({ format: 'mci-auditor-logic', version: 3 })), /versión/);
   const logic = example();
   logic.conditions[0].join = 'XOR';
   assert.throws(() => model.parseDocument(JSON.stringify({
@@ -54,7 +54,91 @@ test('exige nombres únicos normalizados y encuentra un nombre disponible', () =
   assert.throws(() => model.validateNames([first, duplicate]), /Ya existe/);
   assert.throws(() => model.parseDocument(JSON.stringify({
     format: 'mci-auditor-logic', version: 1, kind: 'document', logics: [first, duplicate],
-  })), /Ya existe/);
+  })), /una lógica/);
   assert.throws(() => model.validateNames([{ name: '  ' }]), /vacío/);
   assert.equal(model.availableName([{ name: 'Lógica 1' }, { name: 'lógica 3' }]), 'Lógica 2');
+});
+
+test('conserva grupos vacíos y el orden al exportar, importar y mover', () => {
+  const project = {
+    folders: [{ id: 'f', name: 'Carpeta', order: 1 }, { id: 'v', name: 'Vacía', order: 2 }],
+    logics: [
+      { ...example(), id: 'a', folderId: null, order: 0 },
+      { ...example(), name: 'Otra', id: 'b', folderId: 'f', order: 0 },
+    ],
+  };
+  const restored = model.parseDocument(JSON.stringify(model.makeDocument(project.logics, 'document', project.folders)));
+  assert.deepEqual(restored, project);
+  model.moveItem(restored, restored.logics[0], 'f', 0);
+  assert.deepEqual(model.siblings(restored, null).map((item) => item.name), ['Carpeta', 'Vacía']);
+  assert.deepEqual(model.siblings(restored, 'f').map((item) => item.name), ['Resumen', 'Otra']);
+  model.moveItem(restored, restored.logics[1], null, 1);
+  assert.deepEqual(model.siblings(restored, null).map((item) => item.name), ['Carpeta', 'Otra', 'Vacía']);
+  model.validateProject(restored.logics, restored.folders);
+});
+
+test('importa al final y rechaza conflictos sin modificar el proyecto', () => {
+  const existing = { folders: [{ id: 'item-1', name: 'Existente', order: 0 }], logics: [] };
+  const imported = { folders: [{ id: 'item-1', name: 'Nueva', order: 0 }],
+    logics: [{ ...example(), id: 'item-2', folderId: 'item-1', order: 0 }] };
+  model.importProject(existing, imported);
+  assert.deepEqual(model.siblings(existing, null).map((item) => item.name), ['Existente', 'Nueva']);
+  assert.equal(existing.logics[0].folderId, existing.folders[1].id);
+  assert.notEqual(existing.folders[0].id, existing.folders[1].id);
+  const snapshot = structuredClone(existing);
+  assert.throws(() => model.importProject(existing, imported), /Ya existe/);
+  assert.deepEqual(existing, snapshot);
+  assert.throws(() => model.validateProject([{ ...example(), id: 'x', folderId: 'inexistente', order: 0 }], []), /inexistente/);
+  assert.throws(() => model.validateProject([], [{ id: 'f', name: 'F', order: 2 }]), /orden/);
+});
+
+test('importa versiones anteriores solo con una lógica al final', () => {
+  const legacy = { format: 'mci-auditor-logic', version: 1, kind: 'document', logics: [example()] };
+  const project = { folders: [{ id: 'f', name: 'Grupo', order: 0 }], logics: [] };
+  model.importProject(project, model.parseDocument(JSON.stringify(legacy)));
+  assert.equal(project.logics[0].folderId, null);
+  assert.equal(project.logics[0].order, 1);
+  legacy.logics.push({ ...example(), name: 'Otra' });
+  assert.throws(() => model.parseDocument(JSON.stringify(legacy)), /una lógica/);
+});
+
+test('importa documentos con grupos vacíos y rechaza órdenes o referencias inválidos', () => {
+  const project = { folders: [{ id: 'f', name: 'Vacío', order: 0 }], logics: [] };
+  const document = model.makeDocument(project.logics, 'document', project.folders);
+  assert.deepEqual(model.parseDocument(JSON.stringify(document)), project);
+  document.folders[0].order = 1;
+  assert.throws(() => model.parseDocument(JSON.stringify(document)), /orden/);
+});
+
+test('copia una lógica de forma independiente, con nombre único y junto a la original', () => {
+  const project = {
+    folders: [{ id: 'f', name: 'Carpeta', order: 0 }],
+    logics: [
+      { ...example(), id: 'a', folderId: 'f', order: 0 },
+      { ...example(), name: ' resumen (COPIA) ', id: 'b', folderId: 'f', order: 1 },
+    ],
+  };
+  const original = project.logics[0];
+  const copy = model.copyLogic(project, original);
+  assert.equal(copy.name, 'Resumen (copia 2)');
+  assert.notEqual(copy.id, original.id);
+  assert.deepEqual(model.siblings(project, 'f').map((item) => item.name), ['Resumen', 'Resumen (copia 2)', ' resumen (COPIA) ']);
+  copy.groups[0].column = 'Otro';
+  copy.measures[0].operation = 'sum';
+  copy.conditions[0].value = 'distinto';
+  assert.equal(original.groups[0].column, 'Artículo "principal"');
+  assert.equal(original.measures[0].operation, 'count');
+  assert.equal(original.conditions[0].value, '001');
+  copy.measures[0].operation = 'count';
+  model.validateProject(project.logics, project.folders);
+  assert.throws(() => model.copyLogic(project, example()), /no está disponible/);
+});
+
+test('copia una lógica sin grupo conservando el orden mixto de la raíz', () => {
+  const original = { ...example(), id: 'a', folderId: null, order: 0 };
+  const project = { folders: [{ id: 'f', name: 'Grupo', order: 1 }], logics: [original] };
+  const copy = model.copyLogic(project, original);
+  assert.equal(copy.folderId, null);
+  assert.deepEqual(model.siblings(project, null).map((item) => item.name), ['Resumen', 'Resumen (copia)', 'Grupo']);
+  model.validateProject(project.logics, project.folders);
 });

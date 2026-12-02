@@ -1,5 +1,5 @@
 module.exports = {
-  packagerConfig: { asar: true, name: 'MCI Auditor' },
+  packagerConfig: { asar: true, name: 'Macrohive' },
   makers: [
     { name: '@electron-forge/maker-squirrel', config: {} },
     { name: '@electron-forge/maker-zip', platforms: ['darwin', 'linux'] },

@@ -1,4 +1,5 @@
 const LogicModel = require('../renderer/logic-model');
+const { sortRows } = require('./sort');
 
 function matches(value, condition) {
   const { operator, value: literal } = condition;
@@ -150,8 +151,33 @@ function validateRange(report, start, count) {
   }
 }
 
-function getSummaryEntries(report, start, count) {
+function getSummaryEntries(report, start, count, sort = null) {
   validateRange(report, start, count);
+  if (sort != null) {
+    if (!Number.isSafeInteger(sort.column) || sort.column < 0 ||
+        sort.column >= report.groups.length + report.measures.length || !['asc', 'desc'].includes(sort.direction)) {
+      throw new Error('El orden del resumen no es válido.');
+    }
+    const key = `${sort.column}:${sort.direction}`;
+    if (!report.sortedSummary || report.sortedSummary.key !== key) {
+      const all = [];
+      const path = [];
+      function collect(node) {
+        if (node.depth === report.groups.length - 1) {
+          if (node.summaryCount) all.push([...path, ...report.values(node)]);
+          return;
+        }
+        for (const child of node.children.values()) {
+          path.push(child.value);
+          collect(child);
+          path.pop();
+        }
+      }
+      collect(report.root);
+      report.sortedSummary = { key, rows: sortRows(all, sort.column, sort.direction) };
+    }
+    return report.sortedSummary.rows.slice(start, start + count).map((values) => ({ values }));
+  }
   const entries = [];
   let position = 0;
   const path = [];

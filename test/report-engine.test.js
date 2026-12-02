@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const engine = require('../src/worker/report-engine');
+const { sortRows } = require('../src/worker/sort');
 
 const sheet = {
   name: 'Ventas', headers: ['Grupo', 'Subgrupo', 'Importe', 'Activo', 'Texto'],
@@ -15,6 +16,29 @@ const sheet = {
 const emptyLogic = () => ({ name: 'Reporte', groups: [], measures: [], conditions: [] });
 const condition = (column, operator, value, join = 'AND', source = 'Ventas') =>
   ({ sheet: source, column, operator, value, join });
+
+test('ordena valores mixtos de forma estable sin modificar los datos originales', () => {
+  const rows = [[null, 'vacío'], [10, 'diez'], [2, 'dos'], [2, 'empate'], ['', 'vacío 2'], ['10', 'texto'], [false, 'booleano']];
+  assert.deepEqual(sortRows(rows, 0, 'asc').map((row) => row[1]),
+    ['dos', 'empate', 'diez', 'booleano', 'texto', 'vacío', 'vacío 2']);
+  assert.deepEqual(sortRows(rows, 0, 'desc').map((row) => row[1]),
+    ['texto', 'booleano', 'diez', 'dos', 'empate', 'vacío', 'vacío 2']);
+  assert.equal(rows[0][1], 'vacío');
+  assert.throws(() => sortRows(rows, 0, 'otro'), /orden/);
+});
+
+test('ordena todo el resumen antes de paginar sin alterar el detalle ni el orden original', () => {
+  const many = { name: 'Datos', headers: ['Grupo', 'Valor'],
+    rows: Array.from({ length: 305 }, (_, i) => [`G${i}`, 304 - i]) };
+  const logic = { ...emptyLogic(), groups: [{ sheet: 'Datos', column: 'Grupo' }],
+    measures: [{ sheet: 'Datos', column: 'Valor', operation: 'sum' }] };
+  const report = engine.createReport(logic, [many])[0];
+  assert.deepEqual(engine.getSummaryEntries(report, 200, 3, { column: 1, direction: 'asc' }).map((entry) => entry.values[1]), [200, 201, 202]);
+  assert.deepEqual(engine.getSummaryEntries(report, 0, 3, { column: 1, direction: 'desc' }).map((entry) => entry.values[1]), [304, 303, 302]);
+  assert.deepEqual(engine.getSummaryEntries(report, 0, 2).map((entry) => entry.values[0]), ['G0', 'G1']);
+  assert.deepEqual(engine.getEntries(report, 0, 2).map((entry) => entry.value), ['G0', 'G1']);
+  assert.throws(() => engine.getSummaryEntries(report, 0, 1, { column: 2, direction: 'asc' }), /orden/);
+});
 
 test('agrupa por niveles, calcula medidas y pagina solo entradas visibles', () => {
   const logic = {
@@ -40,6 +64,23 @@ test('agrupa por niveles, calcula medidas y pagina solo entradas visibles', () =
   assert.equal(engine.toggle(reports[0], initial[0].id), 3);
   assert.throws(() => engine.getEntries(reports[0], 0, 201), /no es válida/);
   assert.throws(() => engine.toggle(reports[0], 999), /no está disponible/);
+});
+
+test('respeta el orden de agrupaciones y medidas en el resumen y el detalle', () => {
+  const logic = {
+    ...emptyLogic(),
+    groups: ['Subgrupo', 'Grupo'].map((column) => ({ sheet: 'Ventas', column })),
+    measures: [
+      { operation: 'sum', sheet: 'Ventas', column: 'Importe' },
+      { operation: 'count', sheet: 'Ventas', column: '' },
+    ],
+  };
+  const report = engine.createReport(logic, [sheet]);
+  const metadata = engine.summary(report)[0];
+  assert.deepEqual(metadata.groups, ['Subgrupo', 'Grupo']);
+  assert.deepEqual(metadata.measures.map((item) => item.operation), ['sum', 'count']);
+  assert.deepEqual(metadata.total, [35, 5]);
+  assert.deepEqual(engine.getEntries(report[0], 0, 10).map((entry) => entry.value), ['X', 'Y']);
 });
 
 test('evalúa filtros por hoja con precedencia Y sobre O y tipos explícitos', () => {

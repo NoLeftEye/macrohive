@@ -27,12 +27,41 @@ app.whenReady().then(async () => {
     }
     throw new Error(`Condición no satisfecha: ${condition}`);
   };
+  const checkHover = async (selector) => {
+    if (!win.webContents.debugger.isAttached()) win.webContents.debugger.attach('1.3');
+    await win.webContents.debugger.sendCommand('DOM.enable');
+    await win.webContents.debugger.sendCommand('CSS.enable');
+    const { root } = await win.webContents.debugger.sendCommand('DOM.getDocument');
+    const { nodeId } = await win.webContents.debugger.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector });
+    assert.ok(nodeId, `No se encontró ${selector}`);
+    const background = await evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).backgroundColor`);
+    await win.webContents.debugger.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] });
+    const hover = await evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).backgroundColor`);
+    assert.notEqual(hover, background, `No cambia el fondo al pasar sobre ${selector}`);
+    await win.webContents.debugger.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
+  };
   try {
     await win.loadFile(path.join(__dirname, '..', '..', 'src', 'renderer', 'index.html'));
     await evaluate('document.fonts.ready');
     assert.equal(await evaluate('document.fonts.check("16px codicon")'), true);
     assert.equal(await evaluate('!!document.querySelector("#welcome")'), true);
-    assert.equal(await evaluate('document.querySelectorAll(".nav-button").length'), 4);
+    assert.equal(await evaluate('document.querySelectorAll(".nav-button").length'), 7);
+    assert.equal(await evaluate('document.title'), 'Macrohive');
+    assert.deepEqual(await evaluate('[...document.querySelectorAll(".nav-button")].map(x => x.getAttribute("aria-label"))'),
+      ['Origen de datos', 'Tipado de datos', 'Vista de datos', 'Lógicas', 'Reportes', 'Configuración', 'Análisis']);
+    await evaluate('document.querySelector("#menu-button").click()');
+    assert.equal(await evaluate('document.querySelector("#menu-button").getAttribute("aria-expanded")'), 'true');
+    assert.deepEqual(await evaluate('[...document.querySelectorAll("#app-menu [role=menuitem]")].map(x => [x.textContent, x.disabled])'),
+      [['Nuevo Proyecto', true], ['Guardar Proyecto', true], ['Recargar origen de datos', true], ['Nuevo origen de datos', true]]);
+    assert.equal(await evaluate('document.querySelectorAll("#app-menu [role=separator]").length'), 1);
+    await evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))');
+    assert.equal(await evaluate('document.querySelector("#app-menu").hidden'), true);
+    for (const [section, title] of [['source', 'Origen de datos'], ['typing', 'Tipado de datos'], ['settings', 'Configuración']]) {
+      await evaluate(`document.querySelector('[data-section="${section}"]').click()`);
+      assert.equal(await evaluate('document.querySelector("#section h1").textContent'), title);
+      assert.equal(await evaluate('document.querySelector("#section p")'), null);
+    }
+    await evaluate('document.querySelector(\'[data-section="excel"]\').click()');
 
     await evaluate('document.querySelector("#pick").click()');
     await waitFor('document.querySelector("#pick").disabled');
@@ -51,6 +80,8 @@ app.whenReady().then(async () => {
     await waitFor('window.uiTest.rowCalls() >= 2');
     await evaluate('window.uiTest.finishRows()');
     await waitFor('document.querySelectorAll("#rows .row").length > 0');
+    assert.equal(await evaluate('document.querySelector("#sumFolders .v").textContent'), '0 grupos');
+    await checkHover('#rows .row');
     const rowCount = await evaluate('document.querySelectorAll("#rows .row").length');
     assert.ok(rowCount < 100, `Se renderizaron ${rowCount} filas`);
     assert.equal(await evaluate('document.querySelectorAll("#tabs .tab").length'), 2);
@@ -87,7 +118,7 @@ app.whenReady().then(async () => {
 
     await evaluate('document.querySelector(\'[data-section="logic"]\').click()');
     assert.equal(await evaluate('document.querySelector(".logic-tree-root").textContent'), 'Proyecto');
-    assert.equal(await evaluate('document.querySelectorAll(".logic-actions .icon-button").length'), 3);
+    assert.equal(await evaluate('document.querySelectorAll(".logic-actions .icon-button").length'), 4);
     await evaluate('document.querySelector(\'[data-action="create"]\').click()');
     await evaluate(`(() => {
       const root = document.querySelector('.logic-tree-root');
@@ -109,6 +140,7 @@ app.whenReady().then(async () => {
     assert.equal(await evaluate('document.querySelector("#logic-formula").textContent'), 'AGRUPAR POR ["Primera"]["B con espacio"]');
     await evaluate('document.querySelector("#logic-dialog button[type=submit]").click()');
     assert.match(await evaluate('document.querySelector(".logic-table tbody").textContent'), /B con espacio/);
+    await checkHover('.logic-table tbody tr');
     await evaluate('document.querySelector(\'[data-action="edit-groups"][data-index="0"]\').click()');
     await evaluate(`(() => {
       const column = document.querySelector('#logic-dialog [data-field="column"]');
@@ -217,6 +249,15 @@ app.whenReady().then(async () => {
     assert.equal(await evaluate('document.querySelector(\'[data-view="summary"]\').getAttribute("aria-pressed")'), 'true');
     assert.equal(await evaluate('document.querySelector(".report-head").textContent'), 'Valor');
     await waitFor('document.querySelectorAll(".report-rows .row").length > 0');
+    await checkHover('.report-rows .row');
+    await evaluate('document.querySelector(\'.report-head [data-sort-column="0"]\').click()');
+    await waitFor('document.querySelector(".report-rows .row")?.textContent === "fila 0"');
+    assert.equal(await evaluate('document.querySelector(\'.report-head [role="columnheader"]\').getAttribute("aria-sort")'), 'ascending');
+    await evaluate('document.querySelector(\'.report-head [data-sort-column="0"]\').click()');
+    await waitFor('document.querySelector(".report-rows .row")?.textContent === "fila 999"');
+    assert.equal(await evaluate('document.querySelector(\'.report-head [role="columnheader"]\').getAttribute("aria-sort")'), 'descending');
+    await evaluate('document.querySelector(\'.report-head [data-sort-column="0"]\').click()');
+    await waitFor('document.querySelector(".report-rows .row")?.textContent === "fila 0"');
     assert.ok(await evaluate('document.querySelectorAll(".report-rows .row").length') < 100);
     assert.equal(await evaluate('document.querySelector(".report-content").scrollHeight === document.querySelector(".report-content").clientHeight'), true);
     assert.equal(await evaluate('document.querySelector(".report-sheet").scrollHeight === document.querySelector(".report-sheet").clientHeight'), true);
@@ -302,6 +343,155 @@ app.whenReady().then(async () => {
     await waitFor('!!document.querySelector("#sheetView")');
     await evaluate('document.querySelector(\'[data-section="logic"]\').click()');
     assert.equal(await evaluate('document.querySelectorAll(".logic-list-item").length'), 0);
+
+    await evaluate(`(() => {
+      document.querySelector('[data-action="create-folder"]').click();
+      document.querySelector('[data-field="folder-name"]').value = 'Carpeta';
+      document.querySelector('#logic-dialog button[type=submit]').click();
+      document.querySelector('[data-action="create"]').click();
+      document.querySelector('[data-action="create"]').click();
+      const select = document.querySelector('[data-field="folder"]');
+      select.value = select.options[1].value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    assert.equal(await evaluate('document.querySelector(".logic-folder-children [data-action=select]").textContent'), 'Lógica 2');
+    assert.equal(await evaluate('document.querySelector("[data-field=name]").spellcheck'), false);
+    await evaluate('document.querySelector(\'[data-action="folder-down"]\').click()');
+    assert.deepEqual(await evaluate('[...document.querySelector(".logic-tree-children").children].filter(x => x.matches(".logic-tree-row")).map(x => x.querySelector("[role=treeitem]").textContent)'), ['Lógica 1', 'Carpeta']);
+    await evaluate(`(() => {
+      const data = new DataTransfer();
+      const source = document.querySelector('[data-action="select"][data-index="0"]').parentElement;
+      const target = document.querySelector('[data-action="toggle-folder"]').parentElement;
+      source.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: data }));
+      target.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data }));
+      target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+    })()`);
+    assert.deepEqual(await evaluate('[...document.querySelectorAll(".logic-folder-children [data-action=select]")].map(x => x.textContent)'), ['Lógica 2', 'Lógica 1']);
+    await evaluate('document.querySelector(\'.logic-folder-children [data-action="tree-up"][data-index="0"]\').click()');
+    assert.deepEqual(await evaluate('[...document.querySelectorAll(".logic-folder-children [data-action=select]")].map(x => x.textContent)'), ['Lógica 1', 'Lógica 2']);
+    await evaluate(`(() => {
+      document.querySelector('[data-action="add-groups"]').click();
+      document.querySelector('#logic-dialog button[type=submit]').click();
+      document.querySelector('[data-action="add-groups"]').click();
+      const column = document.querySelector('#logic-dialog [data-field="column"]');
+      column.value = 'B con espacio'; column.dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector('#logic-dialog button[type=submit]').click();
+      document.querySelector('[data-action="up-groups"][data-index="1"]').click();
+      document.querySelector('[data-action="add-measures"]').click();
+      document.querySelector('#logic-dialog button[type=submit]').click();
+      document.querySelector('[data-action="add-measures"]').click();
+      const operation = document.querySelector('#logic-dialog [data-field="operation"]');
+      operation.value = 'sum'; operation.dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector('#logic-dialog button[type=submit]').click();
+      const data = new DataTransfer();
+      const source = document.querySelector('tr[data-row-kind="measures"][data-row-index="1"]');
+      const target = document.querySelector('tr[data-row-kind="measures"][data-row-index="0"]');
+      source.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: data }));
+      target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
+    })()`);
+    assert.equal(await evaluate('document.querySelectorAll(\'[data-action^="up-conditions"], [data-action^="down-conditions"]\').length'), 0);
+    await evaluate('document.querySelector(\'[data-action="export-document"]\').click()');
+    await waitFor('window.uiTest.exported().length === 5');
+    const grouped = JSON.parse((await evaluate('window.uiTest.exported()'))[4]);
+    assert.equal(grouped.version, 2);
+    assert.equal(grouped.folders[0].name, 'Carpeta');
+    assert.deepEqual(grouped.logics.map((logic) => logic.order), [0, 1]);
+    assert.deepEqual(grouped.logics[1].groups.map((item) => item.column), ['B con espacio', 'A']);
+    assert.deepEqual(grouped.logics[1].measures.map((item) => item.operation), ['sum', 'count']);
+    await evaluate('document.querySelector(\'[data-action="copy"]\').click()');
+    assert.equal(await evaluate('document.querySelector(\'[data-field="name"]\').value'), 'Lógica 2 (copia)');
+    assert.deepEqual(await evaluate('[...document.querySelectorAll(".logic-folder-children [data-action=select]")].map(x => x.textContent)'), ['Lógica 1', 'Lógica 2', 'Lógica 2 (copia)']);
+    await evaluate('document.querySelector(\'[data-section="reports"]\').click()');
+    assert.deepEqual(await evaluate('[...document.querySelectorAll(".logic-folder-children [data-action=select-report]")].map(x => x.textContent)'), ['Lógica 1', 'Lógica 2', 'Lógica 2 (copia)']);
+    await evaluate('document.querySelector(\'[data-section="logic"]\').click()');
+    assert.equal(await evaluate('document.querySelector(\'[data-field="name"]\').value'), 'Lógica 2 (copia)');
+    await evaluate('document.querySelector(\'[data-action="remove-groups"][data-index="0"]\').click()');
+    assert.equal(await evaluate('document.querySelectorAll(\'tr[data-row-kind="groups"]\').length'), 1);
+    await evaluate('document.querySelector(\'.logic-folder-children [data-action="select"][data-index="1"]\').click()');
+    assert.equal(await evaluate('document.querySelectorAll(\'tr[data-row-kind="groups"]\').length'), 2);
+    await evaluate('document.querySelector(\'.logic-folder-children [data-action="select"][data-index="2"]\').click(); window.confirm = () => true; document.querySelector(\'[data-action="delete"]\').click()');
+    await evaluate('document.querySelector(\'[data-section="excel"]\').click()');
+    assert.equal(await evaluate('document.querySelector("#sumFolders .v").textContent'), '1 grupo');
+    await evaluate('document.querySelector(\'[data-section="reports"]\').click()');
+    assert.deepEqual(await evaluate('[...document.querySelectorAll(".logic-folder-children [data-action=select-report]")].map(x => x.textContent)'), ['Lógica 1', 'Lógica 2']);
+    assert.equal(await evaluate('document.querySelectorAll(".logic-sidebar [draggable=true], .logic-sidebar [data-action*=up], .logic-sidebar [data-action*=delete]").length'), 0);
+    await evaluate('document.querySelector(\'[data-section="logic"]\').click()');
+    await evaluate(`(() => {
+      document.querySelector('[data-action="rename-folder"]').click();
+      const name = document.querySelector('[data-field="folder-name"]');
+      name.value = 'Renombrada';
+      document.querySelector('#logic-dialog button[type=submit]').click();
+      const select = document.querySelector('[data-field="folder"]');
+      select.value = ''; select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    assert.equal(await evaluate('document.querySelector("[data-action=toggle-folder]").textContent'), 'Renombrada');
+    assert.equal(await evaluate('document.querySelectorAll(".logic-folder-children [data-action=select]").length'), 1);
+    await evaluate(`(() => {
+      const select = document.querySelector('[data-field="folder"]');
+      select.value = select.options[1].value; select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await evaluate(`(() => {
+      window.confirm = () => false;
+      document.querySelector('[data-action="delete-folder"]').click();
+    })()`);
+    assert.equal(await evaluate('document.querySelectorAll(".logic-folder-children [data-action=select]").length'), 2);
+    await evaluate(`(() => {
+      window.confirm = () => true;
+      document.querySelector('[data-action="delete-folder"]').click();
+    })()`);
+    assert.equal(await evaluate('document.querySelectorAll("[data-action=select]").length'), 0);
+    assert.equal(await evaluate('document.querySelectorAll("[data-action=toggle-folder]").length'), 0);
+    await evaluate(`(() => {
+      document.querySelector('[data-action="create-folder"]').click();
+      document.querySelector('[data-field="folder-name"]').value = 'Vacío';
+      document.querySelector('#logic-dialog button[type=submit]').click();
+      document.querySelector('[data-action="export-document"]').click();
+    })()`);
+    await waitFor('window.uiTest.exported().length === 6');
+    const emptyGroup = JSON.parse((await evaluate('window.uiTest.exported()'))[5]);
+    assert.equal(emptyGroup.logics.length, 0);
+    assert.equal(emptyGroup.folders[0].name, 'Vacío');
+    await evaluate('window.uiTest.setConfirmation("discard"); document.querySelector(\'[data-section="excel"]\').click()');
+    assert.equal(await evaluate('document.querySelector("#sumFolders .v").textContent'), '1 grupo');
+    await evaluate(drop);
+    await waitFor('window.uiTest.loadCalls() === 4');
+    await evaluate('window.uiTest.finishLoad()');
+    await waitFor('!!document.querySelector("#sheetView")');
+    await evaluate('document.querySelector(\'[data-section="logic"]\').click()');
+    assert.equal(await evaluate('document.querySelectorAll("[data-action=toggle-folder]").length'), 0);
+    await evaluate('document.querySelector(\'[data-section="excel"]\').click()');
+    assert.equal(await evaluate('document.querySelector("#sumFolders .v").textContent'), '0 grupos');
+    let sortCalls = await evaluate('window.uiTest.rowCalls()');
+    await evaluate('document.querySelector(\'#head [data-sort-column="0"]\').click()');
+    await waitFor(`window.uiTest.rowCalls() > ${sortCalls}`);
+    await evaluate('window.uiTest.finishRows()');
+    await waitFor('!!document.querySelector("#rows .row")');
+    assert.equal(await evaluate('document.querySelector(\'#head [role="columnheader"]\').getAttribute("aria-sort")'), 'ascending');
+    sortCalls = await evaluate('window.uiTest.rowCalls()');
+    await evaluate('document.querySelector(\'#head [data-sort-column="0"]\').click()');
+    await waitFor(`window.uiTest.rowCalls() > ${sortCalls}`);
+    await evaluate('window.uiTest.finishRows()');
+    await waitFor('document.querySelector("#rows .row .cell:not(.idx)")?.textContent === "999"');
+    await evaluate('document.querySelectorAll("#tabs .tab")[1].click()');
+    assert.equal(await evaluate('document.querySelector(\'#head [role="columnheader"]\').getAttribute("aria-sort")'), 'none');
+    await evaluate('document.querySelectorAll("#tabs .tab")[0].click()');
+    assert.equal(await evaluate('document.querySelector(\'#head [role="columnheader"]\').getAttribute("aria-sort")'), 'descending');
+    await evaluate('window.uiTest.finishRows()');
+    assert.equal(await evaluate('document.querySelector(\'#head [role="columnheader"]\').getAttribute("aria-sort")'), 'descending');
+    sortCalls = await evaluate('window.uiTest.rowCalls()');
+    await evaluate('document.querySelector(\'#head [data-sort-column="0"]\').click()');
+    await waitFor(`window.uiTest.rowCalls() > ${sortCalls}`);
+    await evaluate('window.uiTest.finishRows()');
+    await waitFor('document.querySelector("#rows .row .cell:not(.idx)")?.textContent === "0"');
+    assert.equal(await evaluate('document.querySelector(\'#head [role="columnheader"]\').getAttribute("aria-sort")'), 'none');
+    sortCalls = await evaluate('window.uiTest.rowCalls()');
+    await evaluate('document.querySelector(\'#head [data-sort-column="0"]\').click()');
+    await waitFor(`window.uiTest.rowCalls() > ${sortCalls}`);
+    sortCalls = await evaluate('window.uiTest.rowCalls()');
+    await evaluate('document.querySelector(\'#head [data-sort-column="0"]\').click()');
+    await waitFor(`window.uiTest.rowCalls() > ${sortCalls}`);
+    await evaluate('window.uiTest.finishRows()');
+    await waitFor('document.querySelector("#rows .row .cell:not(.idx)")?.textContent === "999"');
 
     if (process.platform === 'win32') {
       assert.equal(await evaluate('navigator.windowControlsOverlay.visible'), true);

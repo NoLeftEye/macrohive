@@ -4,12 +4,12 @@ contextBridge.exposeInMainWorld('api', {
   pickFile: () => ipcRenderer.invoke('excel:pick'),
   pathForFile: (file) => webUtils.getPathForFile(file),
   loadExcel: (filePath) => ipcRenderer.invoke('excel:load', filePath),
-  getRows: (sheet, start, count) => ipcRenderer.invoke('excel:rows', { sheet, start, count }),
+  getRows: (sheet, start, count, sort = null) => ipcRenderer.invoke('excel:rows', { sheet, start, count, sort }),
   createReport: (logic) => ipcRenderer.invoke('report:create', logic),
   getReportEntries: (reportId, sheet, start, count) =>
     ipcRenderer.invoke('report:entries', { reportId, sheet, start, count }),
-  getReportSummary: (reportId, sheet, start, count) =>
-    ipcRenderer.invoke('report:summary', { reportId, sheet, start, count }),
+  getReportSummary: (reportId, sheet, start, count, sort = null) =>
+    ipcRenderer.invoke('report:summary', { reportId, sheet, start, count, sort }),
   toggleReportGroup: (reportId, sheet, groupId) =>
     ipcRenderer.invoke('report:toggle', { reportId, sheet, groupId }),
   onProgress: (cb) => ipcRenderer.on('excel:progress', (_e, p) => cb(p)),

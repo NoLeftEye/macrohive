@@ -18,9 +18,9 @@ contextBridge.exposeInMainWorld('api', {
     loadCalls++;
     return new Promise((resolve) => { finishLoad = resolve; });
   },
-  getRows: (sheet, start, count) => {
+  getRows: (sheet, start, count, sort) => {
     rowCalls++;
-    return new Promise((resolve) => pendingRows.push({ sheet, start, count, resolve }));
+    return new Promise((resolve) => pendingRows.push({ sheet, start, count, sort, resolve }));
   },
   createReport: (logic) => {
     reportCalls++;
@@ -29,9 +29,9 @@ contextBridge.exposeInMainWorld('api', {
   getReportEntries: async (_reportId, _sheet, start, count) =>
     Array.from({ length: Math.max(0, Math.min(count, 1000 - start)) }, (_, i) =>
       ({ type: 'row', index: start + i, values: [`fila ${start + i}`] })),
-  getReportSummary: async (_reportId, _sheet, start, count) =>
+  getReportSummary: async (_reportId, _sheet, start, count, sort) =>
     Array.from({ length: Math.max(0, Math.min(count, 1000 - start)) }, (_, i) =>
-      ({ values: [`fila ${start + i}`] })),
+      ({ values: [`fila ${sort?.direction === 'desc' ? 999 - start - i : start + i}`] })),
   toggleReportGroup: async () => 0,
   onProgress: () => {},
   importLogics: async () => importedText,
@@ -51,7 +51,7 @@ contextBridge.exposeInMainWorld('uiTest', {
   finishRows: () => {
     for (const request of pendingRows.splice(0)) {
       request.resolve(Array.from({ length: request.count }, (_, i) =>
-        request.sheet === 0 ? [request.start + i, 'dato'] : ['segunda']));
+        request.sheet === 0 ? [request.sort?.direction === 'desc' ? 999 - request.start - i : request.start + i, 'dato'] : ['segunda']));
     }
   },
   rowCalls: () => rowCalls,

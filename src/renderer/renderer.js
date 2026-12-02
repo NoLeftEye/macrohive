@@ -6,7 +6,7 @@ const BUFFER = 20;
 const MAX_H = 30_000_000;
 const CHUNK = 200;
 
-const state = { sheets: [], current: 0, fileName: '', status: '', loading: false, logics: [], selectedLogic: -1, selectedReportName: null };
+const state = { sheets: [], current: 0, dataSorts: [], fileName: '', status: '', loading: false, logics: [], folders: [], selectedLogic: -1, selectedReportName: null };
 let activeSection = '';
 let disposeSection = () => {};
 let opening = false;
@@ -31,17 +31,19 @@ async function openPath(filePath) {
   }
   opening = true;
   try {
-    if (state.fileName && state.logics.length) {
+    if (state.fileName && (state.logics.length || state.folders.length)) {
       const choice = await window.api.confirmLogicReplacement();
       if (choice === 'cancel') return;
       if (choice === 'save' && !await exportLogics(state.logics, 'document')) return;
       if (choice !== 'save' && choice !== 'discard') throw new Error('No se pudo confirmar el cambio de Excel.');
       state.logics = [];
+      state.folders = [];
       state.selectedLogic = -1;
       state.selectedReportName = null;
     }
     state.loading = true;
     state.sheets = [];
+    state.dataSorts = [];
     state.current = 0;
     state.fileName = '';
     state.status = 'Analizando archivo…';
@@ -64,7 +66,7 @@ async function openPath(filePath) {
 }
 
 async function exportLogics(logics, kind) {
-  const document = LogicModel.makeDocument(logics, kind);
+  const document = LogicModel.makeDocument(logics, kind, kind === 'document' ? state.folders : []);
   return window.api.exportLogics(JSON.stringify(document, null, 2));
 }
 
@@ -94,17 +96,41 @@ function showSection(name, force = false) {
     disposeSection = mountReports(section, state);
   } else {
     const title = document.createElement('h1');
-    title.textContent = name === 'analysis' ? 'Análisis' : 'Reportes';
-    const description = document.createElement('p');
-    description.textContent = 'Esta sección estará disponible próximamente.';
+    title.textContent = { source: 'Origen de datos', typing: 'Tipado de datos', settings: 'Configuración', analysis: 'Análisis' }[name];
     section.className = 'placeholder';
-    section.append(title, description);
+    section.append(title);
+    if (name === 'analysis') {
+      const description = document.createElement('p');
+      description.textContent = 'Esta sección estará disponible próximamente.';
+      section.append(description);
+    }
     disposeSection = () => {};
   }
 }
 
 document.querySelectorAll('.nav-button').forEach((button) => {
   button.addEventListener('click', () => showSection(button.dataset.section));
+});
+
+const menuButton = $('menu-button');
+const appMenu = $('app-menu');
+function closeMenu() {
+  appMenu.hidden = true;
+  menuButton.setAttribute('aria-expanded', 'false');
+}
+menuButton.addEventListener('click', () => {
+  const open = appMenu.hidden;
+  appMenu.hidden = !open;
+  menuButton.setAttribute('aria-expanded', String(open));
+});
+document.addEventListener('click', (event) => {
+  if (!appMenu.hidden && !appMenu.contains(event.target) && !menuButton.contains(event.target)) closeMenu();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && !appMenu.hidden) {
+    closeMenu();
+    menuButton.focus();
+  }
 });
 
 // No permitir que Chromium navegue a un archivo soltado fuera de Excel.
@@ -123,7 +149,7 @@ function mountExcel(section) {
     section.innerHTML = `
       <div id="welcome">
         <div id="drop" class="drop">
-          <h1>MCI Auditor</h1>
+          <h1>Macrohive</h1>
           <p>Arrastra un archivo <code>.xlsx</code> aquí o</p>
           <button id="pick" type="button">Abrir archivo…</button>
           <p class="hint">La primera fila debe contener encabezados y el archivo no debe tener fórmulas.</p>
@@ -158,6 +184,7 @@ function mountExcel(section) {
             <span class="summary-item" id="sumRows" title="Filas de la hoja activa"><span class="codicon codicon-list-flat" aria-hidden="true"></span><span class="v"></span></span>
             <span class="summary-item" id="sumCols" title="Columnas de la hoja activa"><span class="codicon codicon-split-horizontal" aria-hidden="true"></span><span class="v"></span></span>
             <span class="summary-item" id="sumLogics" title="Lógicas cargadas"><span class="codicon codicon-symbol-operator" aria-hidden="true"></span><span class="v"></span></span>
+            <span class="summary-item" id="sumFolders" title="Grupos del proyecto"><span class="codicon codicon-folder" aria-hidden="true"></span><span class="v"></span></span>
           </div>
         </footer>
       </div>`;
@@ -183,6 +210,19 @@ function mountExcel(section) {
     }));
     $('viewport').addEventListener('scroll', () => {
       $('head').scrollLeft = $('viewport').scrollLeft;
+      scheduleRender();
+    }, { signal });
+    $('head').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-sort-column]');
+      if (!button) return;
+      const column = Number(button.dataset.sortColumn);
+      state.dataSorts[state.current] = nextSort(state.dataSorts[state.current], column);
+      ++renderToken;
+      cache.clear();
+      $('rows').replaceChildren();
+      $('viewport').scrollTop = 0;
+      renderHeaders();
+      $('head').querySelector(`[data-sort-column="${column}"]`)?.focus();
       scheduleRender();
     }, { signal });
     window.addEventListener('resize', scheduleRender, { signal });
@@ -224,17 +264,25 @@ function mountExcel(section) {
     $('sumRows').lastElementChild.textContent = `${sheet.rowCount.toLocaleString()} filas`;
     $('sumCols').lastElementChild.textContent = `${sheet.headers.length.toLocaleString()} columnas`;
     $('sumLogics').lastElementChild.textContent = `${state.logics.length.toLocaleString()} lógicas`;
+    $('sumFolders').lastElementChild.textContent = `${state.folders.length.toLocaleString()} ${state.folders.length === 1 ? 'grupo' : 'grupos'}`;
     const width = IDX_W + sheet.headers.length * COL_W;
-    const head = document.createElement('div');
-    head.className = 'row';
-    head.style.width = width + 'px';
-    head.append(cell('#', 'idx'), ...sheet.headers.map((header) => cell(header)));
-    $('head').replaceChildren(head);
+    renderHeaders();
     $('spacer').style.height = Math.min(sheet.rowCount * ROW_H, MAX_H) + 'px';
     $('rows').style.width = width + 'px';
     $('viewport').scrollTop = 0;
     $('viewport').scrollLeft = 0;
     scheduleRender();
+  }
+
+  function renderHeaders() {
+    const sheet = state.sheets[state.current];
+    const head = document.createElement('div');
+    head.className = 'row';
+    head.setAttribute('role', 'row');
+    head.style.width = (IDX_W + sheet.headers.length * COL_W) + 'px';
+    head.append(cell('#', 'idx'), ...sheet.headers.map((header, index) =>
+      sortableCell(header, index, state.dataSorts[state.current])));
+    $('head').replaceChildren(head);
   }
 
   function scheduleRender() {
@@ -243,10 +291,10 @@ function mountExcel(section) {
     raf = requestAnimationFrame(render);
   }
 
-  async function getChunk(sheet, n) {
-    const key = sheet + ':' + n;
+  async function getChunk(sheet, n, sort) {
+    const key = `${sheet}:${n}:${sort ? `${sort.column}:${sort.direction}` : 'original'}`;
     if (!cache.has(key)) {
-      cache.set(key, window.api.getRows(sheet, n * CHUNK, CHUNK));
+      cache.set(key, window.api.getRows(sheet, n * CHUNK, CHUNK, sort || null));
       if (cache.size > 100) cache.delete(cache.keys().next().value);
     }
     const request = cache.get(key);
@@ -262,6 +310,7 @@ function mountExcel(section) {
     const token = ++renderToken;
     const sheetIndex = state.current;
     const sheet = state.sheets[sheetIndex];
+    const sort = state.dataSorts[sheetIndex];
     const viewport = $('viewport');
     const maxScroll = Math.max(1, Math.min(sheet.rowCount * ROW_H, MAX_H) - viewport.clientHeight);
     const totalScroll = Math.max(1, sheet.rowCount * ROW_H - viewport.clientHeight);
@@ -274,7 +323,7 @@ function mountExcel(section) {
     for (let n = Math.floor(first / CHUNK); n <= Math.floor((last - 1) / CHUNK); n++) chunks.push(n);
     let loaded;
     try {
-      loaded = await Promise.all(chunks.map((n) => getChunk(sheetIndex, n)));
+      loaded = await Promise.all(chunks.map((n) => getChunk(sheetIndex, n, sort)));
     } catch (err) {
       if (token === renderToken) showError(err.message);
       return;
@@ -312,6 +361,28 @@ function cell(text, cls = '') {
   element.className = 'cell ' + cls;
   element.textContent = text;
   element.title = text;
+  return element;
+}
+
+function nextSort(current, column) {
+  if (!current || current.column !== column) return { column, direction: 'asc' };
+  if (current.direction === 'asc') return { column, direction: 'desc' };
+  return null;
+}
+
+function sortableCell(text, index, sort) {
+  const element = cell('', 'sort-cell');
+  element.setAttribute('role', 'columnheader');
+  const direction = sort && sort.column === index ? sort.direction : null;
+  element.setAttribute('aria-sort', direction === 'asc' ? 'ascending' : direction === 'desc' ? 'descending' : 'none');
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'sort-header';
+  button.dataset.sortColumn = index;
+  button.dataset.direction = direction || '';
+  button.textContent = text;
+  button.title = `Ordenar por ${text}`;
+  element.append(button);
   return element;
 }
 

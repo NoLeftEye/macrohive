@@ -5,6 +5,7 @@ function mountReports(section, state) {
   let treeExpanded = true;
   let generation = 0;
   let resultController = null;
+  const expandedFolders = new Set(state.folders.map((folder) => folder.id));
   const cleanups = [];
   section.className = 'logic-workspace';
   section.innerHTML = `
@@ -47,8 +48,8 @@ function mountReports(section, state) {
     if (!treeExpanded) return;
     const children = node('div', 'logic-tree-children');
     children.setAttribute('role', 'group');
-    if (!state.logics.length) children.append(node('p', 'logic-tree-empty', 'Aún no hay lógicas.'));
-    state.logics.forEach((logic) => {
+    if (!state.logics.length && !state.folders.length) children.append(node('p', 'logic-tree-empty', 'Aún no hay lógicas.'));
+    function renderLogic(logic, parent) {
       const button = node('button', 'logic-list-item');
       button.type = 'button';
       button.dataset.action = 'select-report';
@@ -60,8 +61,32 @@ function mountReports(section, state) {
       const icon = node('span', 'codicon codicon-file-text');
       icon.setAttribute('aria-hidden', 'true');
       button.append(icon, node('span', 'logic-tree-name', logic.name));
+      parent.append(button);
+    }
+    for (const item of LogicModel.siblings(state, null)) {
+      if (!state.folders.includes(item)) {
+        renderLogic(item, children);
+        continue;
+      }
+      const button = node('button', 'logic-list-item logic-folder');
+      button.type = 'button';
+      button.dataset.action = 'toggle-report-folder';
+      button.dataset.id = item.id;
+      button.setAttribute('role', 'treeitem');
+      button.setAttribute('aria-expanded', String(expandedFolders.has(item.id)));
+      const arrow = node('span', `codicon codicon-chevron-${expandedFolders.has(item.id) ? 'down' : 'right'}`);
+      const icon = node('span', `codicon codicon-folder${expandedFolders.has(item.id) ? '-opened' : ''}`);
+      arrow.setAttribute('aria-hidden', 'true');
+      icon.setAttribute('aria-hidden', 'true');
+      button.append(arrow, icon, node('span', 'logic-tree-name', item.name));
       children.append(button);
-    });
+      if (expandedFolders.has(item.id)) {
+        const nested = node('div', 'logic-folder-children');
+        nested.setAttribute('role', 'group');
+        LogicModel.siblings(state, item.id).forEach((logic) => renderLogic(logic, nested));
+        children.append(nested);
+      }
+    }
     list.append(children);
   }
 
@@ -71,7 +96,7 @@ function mountReports(section, state) {
     ).join(' · ');
   }
 
-  function addSheet(sheet, index, reportId, mode, onLateToggle) {
+  function addSheet(sheet, index, reportId, mode, summarySorts, onLateToggle) {
     const sheetController = new AbortController();
     const sheetSignal = sheetController.signal;
     const card = node('section', 'report-sheet');
@@ -81,13 +106,18 @@ function mountReports(section, state) {
     const total = node('p', 'report-total', totalText);
     total.title = totalText;
     const head = node('div', 'report-head');
-    const headerRow = node('div', 'row');
     const headers = mode === 'summary'
       ? [...sheet.groups, ...sheet.measures.map((measure) => `${names[measure.operation]}-${measure.column || 'filas'}`)]
       : sheet.headers;
-    if (mode === 'detail') headerRow.append(cell('#', 'idx'));
-    headerRow.append(...headers.map((header) => cell(header)));
-    head.append(headerRow);
+    function renderHeaders() {
+      const headerRow = node('div', 'row');
+      headerRow.setAttribute('role', 'row');
+      if (mode === 'detail') headerRow.append(cell('#', 'idx'));
+      headerRow.append(...headers.map((header, column) =>
+        mode === 'summary' ? sortableCell(header, column, summarySorts.get(index)) : cell(header)));
+      head.replaceChildren(headerRow);
+    }
+    renderHeaders();
     const viewport = node('div', 'report-viewport');
     viewport.tabIndex = 0;
     viewport.setAttribute('aria-label', `Datos de ${sheet.name}`);
@@ -124,7 +154,8 @@ function mountReports(section, state) {
     async function chunk(number) {
       if (!cache.has(number)) {
         const fetch = mode === 'summary' ? window.api.getReportSummary : window.api.getReportEntries;
-        cache.set(number, fetch(reportId, index, number * CHUNK, CHUNK));
+        cache.set(number, fetch(reportId, index, number * CHUNK, CHUNK,
+          mode === 'summary' ? summarySorts.get(index) || null : null));
         if (cache.size > 20) cache.delete(cache.keys().next().value);
       }
       const pending = cache.get(number);
@@ -194,6 +225,19 @@ function mountReports(section, state) {
 
     viewport.addEventListener('scroll', schedule, { signal: sheetSignal });
     window.addEventListener('resize', schedule, { signal: sheetSignal });
+    head.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-sort-column]');
+      if (!button || mode !== 'summary') return;
+      const column = Number(button.dataset.sortColumn);
+      summarySorts.set(index, nextSort(summarySorts.get(index), column));
+      token++;
+      cache.clear();
+      rows.replaceChildren();
+      viewport.scrollTop = 0;
+      renderHeaders();
+      head.querySelector(`[data-sort-column="${column}"]`)?.focus();
+      schedule();
+    }, { signal: sheetSignal });
     viewport.addEventListener('click', async (event) => {
       const button = event.target.closest('button[data-group-id]');
       if (!button || busy || sheet.togglePending) return;
@@ -256,6 +300,7 @@ function mountReports(section, state) {
       status.remove();
       let mode = 'summary';
       let sheetIndex = 0;
+      const summarySorts = new Map();
       resultController = new AbortController();
       const resultSignal = resultController.signal;
       const toolbar = node('div', 'report-toolbar');
@@ -267,6 +312,12 @@ function mountReports(section, state) {
       const detailButton = node('button', 'secondary', 'Detalle');
       detailButton.type = 'button';
       detailButton.dataset.view = 'detail';
+      for (const [button, icon, label] of [[summaryButton, 'table', 'Resumen'], [detailButton, 'list-tree', 'Detalle']]) {
+        const glyph = node('span', `codicon codicon-${icon}`);
+        glyph.setAttribute('aria-hidden', 'true');
+        button.prepend(glyph, document.createTextNode(' '));
+        button.title = label;
+      }
       const sheets = node('select', 'report-sheet-select');
       sheets.setAttribute('aria-label', 'Hoja del reporte');
       result.sheets.forEach((sheet, index) => {
@@ -285,7 +336,7 @@ function mountReports(section, state) {
         detailButton.classList.toggle('active', mode === 'detail');
         if (!result.sheets.length) return;
         const index = sheetIndex;
-        addSheet(result.sheets[index], index, result.reportId, mode, (error) => {
+        addSheet(result.sheets[index], index, result.reportId, mode, summarySorts, (error) => {
           if (!mounted || current !== generation) return;
           if (error) {
             const target = content.querySelector('.report-error');
@@ -318,7 +369,13 @@ function mountReports(section, state) {
       treeExpanded = !treeExpanded;
       renderList();
       list.querySelector('[data-action="toggle-report-tree"]').focus();
-    } else {
+    } else if (button.dataset.action === 'toggle-report-folder') {
+      const id = button.dataset.id;
+      if (expandedFolders.has(id)) expandedFolders.delete(id);
+      else expandedFolders.add(id);
+      renderList();
+      [...list.querySelectorAll('[data-action="toggle-report-folder"]')].find((item) => item.dataset.id === id)?.focus();
+    } else if (button.dataset.action === 'select-report') {
       state.selectedReportName = button.dataset.name;
       renderList();
       const selected = [...list.querySelectorAll('[data-action="select-report"]')]
@@ -337,11 +394,37 @@ function mountReports(section, state) {
     else if (event.key === 'Home') target = items[0];
     else if (event.key === 'End') target = items[items.length - 1];
     else if (event.key === 'ArrowLeft') {
-      if (current === 0 && treeExpanded) { treeExpanded = false; renderList(); }
-      target = list.querySelector('[data-action="toggle-report-tree"]');
-    } else if (event.key === 'ArrowRight' && current === 0) {
-      if (!treeExpanded) { treeExpanded = true; renderList(); target = list.querySelector('[data-action="toggle-report-tree"]'); }
-      else target = items[1] || items[0];
+      if (current === 0 && treeExpanded) {
+        treeExpanded = false;
+        renderList();
+        target = list.querySelector('[data-action="toggle-report-tree"]');
+      } else if (document.activeElement.dataset.action === 'toggle-report-folder' && expandedFolders.has(document.activeElement.dataset.id)) {
+        const id = document.activeElement.dataset.id;
+        expandedFolders.delete(id);
+        renderList();
+        target = [...list.querySelectorAll('[data-action="toggle-report-folder"]')].find((item) => item.dataset.id === id);
+      } else {
+        const logic = state.logics.find((item) => item.name === document.activeElement.dataset.name);
+        target = logic?.folderId
+          ? [...list.querySelectorAll('[data-action="toggle-report-folder"]')].find((item) => item.dataset.id === logic.folderId)
+          : list.querySelector('[data-action="toggle-report-tree"]');
+      }
+    } else if (event.key === 'ArrowRight') {
+      if (current === 0) {
+        if (!treeExpanded) { treeExpanded = true; renderList(); target = list.querySelector('[data-action="toggle-report-tree"]'); }
+        else target = items[1] || items[0];
+      } else if (document.activeElement.dataset.action === 'toggle-report-folder') {
+        const id = document.activeElement.dataset.id;
+        if (!expandedFolders.has(id)) {
+          expandedFolders.add(id);
+          renderList();
+          target = [...list.querySelectorAll('[data-action="toggle-report-folder"]')].find((item) => item.dataset.id === id);
+        } else {
+          const nested = document.activeElement.nextElementSibling;
+          target = nested?.classList.contains('logic-folder-children') ? nested.querySelector('[role="treeitem"]') : null;
+          target ||= document.activeElement;
+        }
+      } else return;
     } else return;
     event.preventDefault();
     target?.focus();

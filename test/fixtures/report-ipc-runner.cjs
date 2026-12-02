@@ -44,6 +44,8 @@ app.on('browser-window-created', (_event, win) => {
       data.addRows([['Categoría', 'Importe'], ['A', 10], ['A', 20], ['B', 5]]);
       const other = workbook.addWorksheet('Otra');
       other.addRows([['Estado'], ['sí'], ['no']]);
+      const many = workbook.addWorksheet('Escala');
+      many.addRows([['Valor'], ...Array.from({ length: 250 }, (_, i) => [249 - i])]);
       const source = await JSZip.loadAsync(await workbook.xlsx.writeBuffer());
       const archive = new JSZip();
       const first = ['xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/sharedStrings.xml'];
@@ -67,7 +69,9 @@ app.on('browser-window-created', (_event, win) => {
       await evaluate('document.querySelector("#pick").click()');
       await waitFor('!!document.querySelector("#sheetView")');
       assert.equal(await evaluate('document.querySelector("#fileName").textContent'), 'datos.xlsx');
-      assert.deepEqual(await evaluate('[...document.querySelectorAll("#tabs .tab")].map((tab) => tab.textContent)'), ['Datos', 'Otra']);
+      assert.equal(app.getName(), 'Macrohive');
+      assert.equal(win.getTitle(), 'Macrohive');
+      assert.deepEqual(await evaluate('[...document.querySelectorAll("#tabs .tab")].map((tab) => tab.textContent)'), ['Datos', 'Otra', 'Escala']);
       await evaluate('document.querySelector(\'[data-section="reports"]\').click()');
       await waitFor('!!document.querySelector(".report-sheet")');
       assert.equal(await evaluate('document.querySelector(\'[data-view="summary"]\').getAttribute("aria-pressed")'), 'true');
@@ -114,6 +118,41 @@ app.on('browser-window-created', (_event, win) => {
       assert.equal(await evaluate('document.querySelector(\'[data-view="summary"]\').getAttribute("aria-pressed")'), 'true');
       await waitFor('document.querySelectorAll(".report-rows .row").length === 1');
       assert.deepEqual(await evaluate('[...document.querySelector(".report-rows .row").children].map((cell) => cell.textContent)'), ['A', '1', '20']);
+      await evaluate('document.querySelector(\'[data-section="excel"]\').click()');
+      await waitFor('document.querySelectorAll("#rows .row").length === 3');
+      await evaluate('document.querySelector(\'#head [data-sort-column="1"]\').click()');
+      await waitFor('document.querySelector("#rows .row .cell:nth-child(3)")?.textContent === "5"');
+      await evaluate('document.querySelector(\'#head [data-sort-column="1"]\').click()');
+      await waitFor('document.querySelector("#rows .row .cell:nth-child(3)")?.textContent === "20"');
+      await evaluate('document.querySelector(\'#head [data-sort-column="1"]\').click()');
+      await waitFor('document.querySelector("#rows .row .cell:nth-child(3)")?.textContent === "10"');
+      assert.deepEqual(await evaluate('window.api.getRows(0, 0, 3, {column: 1, direction: "desc"})'),
+        [['A', 20], ['A', 10], ['B', 5]]);
+      assert.deepEqual(await evaluate('window.api.getRows(0, 0, 3)'),
+        [['A', 10], ['A', 20], ['B', 5]]);
+      assert.deepEqual(await evaluate('window.api.getRows(2, 200, 3, {column: 0, direction: "asc"})'), [[200], [201], [202]]);
+      assert.deepEqual(await evaluate('window.api.getRows(2, 200, 3)'), [[49], [48], [47]]);
+      await evaluate('document.querySelector(\'[data-section="logic"]\').click()');
+      await evaluate('document.querySelector(\'[data-action="edit-conditions"][data-index="0"]\').click()');
+      await evaluate(`(() => {
+        const value = document.querySelector('#logic-dialog [data-field="value"]');
+        value.value = '0'; value.dispatchEvent(new Event('input', { bubbles: true }));
+        document.querySelector('#logic-dialog button[type=submit]').click();
+        document.querySelector('[data-section="reports"]').click();
+      })()`);
+      await waitFor('document.querySelectorAll(".report-rows .row").length === 2');
+      await evaluate('document.querySelector(\'.report-head [data-sort-column="2"]\').click()');
+      await waitFor('document.querySelector(".report-rows .row")?.firstElementChild.textContent === "B"');
+      await evaluate('document.querySelector(\'.report-head [data-sort-column="2"]\').click()');
+      await waitFor('document.querySelector(".report-rows .row")?.firstElementChild.textContent === "A"');
+      await evaluate('document.querySelector(\'[data-view="detail"]\').click()');
+      assert.equal(await evaluate('document.querySelectorAll(".report-head [data-sort-column]").length'), 0);
+      await evaluate('document.querySelector(\'[data-view="summary"]\').click()');
+      await waitFor('document.querySelector(".report-rows .row")?.firstElementChild.textContent === "A"');
+      assert.equal(await evaluate('document.querySelector(\'.report-head [data-sort-column="2"]\').parentElement.getAttribute("aria-sort")'), 'descending');
+      await evaluate('document.querySelector(\'.report-head [data-sort-column="2"]\').click()');
+      await waitFor('document.querySelector(".report-rows .row")?.firstElementChild.textContent === "A"');
+      assert.equal(await evaluate('document.querySelector(\'.report-head [data-sort-column="2"]\').parentElement.getAttribute("aria-sort")'), 'none');
     } catch (error) {
       console.error(error);
       result = 1;
