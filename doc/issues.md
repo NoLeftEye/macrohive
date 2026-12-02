@@ -69,3 +69,24 @@ del lector ni una garantía para archivos reales**.
   como cantidad de hojas y filas.
 - Confirmar la causa antes de modificar el parser o las dependencias, y agregar
   pruebas de regresión que no dependan del orden favorable de las entradas.
+
+## Expectativa de inicio en la prueba de interfaz
+
+**Estado:** pendiente de corregir la prueba o investigar si debe cambiar el
+comportamiento inicial.
+
+La prueba `desmonta y restaura secciones durante cargas y renderizados` de
+[`ui.test.js`](../test/ui.test.js) falló al comprobar que `#welcome` existe al
+inicio. El runner espera la vista de datos vacía, mientras que la aplicación
+inicia en Origen de datos cuando no hay dataset. La aserción falla antes de
+ejercitar Tipado de datos, por lo que no demuestra un fallo de esa sección.
+
+Para reproducir:
+
+```sh
+node --test --test-name-pattern="desmonta y restaura" test\ui.test.js
+```
+
+Revisar el contrato esperado de inicio y ajustar la prueba sin eliminar las
+comprobaciones de navegación y desmontaje. La integración Electron de tipado
+se ejecuta por separado con el filtro `genera reportes`.

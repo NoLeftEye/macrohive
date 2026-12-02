@@ -25,6 +25,28 @@ test('guarda el dataset en proyecto y lo recupera tras reabrir', () => {
   db.close();
 });
 
+test('persiste tipos sin modificar filas y los descarta al sustituir el origen', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mci-types-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let db = Db.openProject(dir);
+  const sheets = [{ name: 'A', headers: ['x'], rows: [['0.1'], ['0.2']] }];
+  const source = { type: 'excel', config: { fileName: 'f.xlsx' } };
+  Db.saveDataset(db, source, sheets);
+  Db.saveColumnTypes(db, 0, ['number']);
+  db.close();
+  db = Db.openProject(dir);
+  assert.deepEqual(Db.loadDataset(db), [{ ...sheets[0], columnTypes: ['number'] }]);
+  Db.saveColumnTypes(db, 0, [null]);
+  assert.deepEqual(Db.loadDataset(db), sheets);
+  Db.saveColumnTypes(db, 0, ['number']);
+  Db.saveDataset(db, source, sheets);
+  assert.deepEqual(Db.loadDataset(db), sheets);
+  assert.throws(() => Db.saveAllColumnTypes(db, [['number'], ['text']]), /no está disponible/);
+  assert.deepEqual(Db.loadDataset(db), sheets);
+  assert.throws(() => Db.saveColumnTypes(db, 3, ['number']), /no está disponible/);
+  db.close();
+});
+
 function serve(handler) {
   return new Promise((resolve) => {
     const server = http.createServer(handler).listen(0, '127.0.0.1', () =>

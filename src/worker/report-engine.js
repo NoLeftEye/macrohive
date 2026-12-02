@@ -1,5 +1,7 @@
 const LogicModel = require('../renderer/logic-model');
 const { sortRows } = require('./sort');
+const Big = require('big.js');
+const Typing = require('./typing');
 
 function matches(value, condition) {
   const { operator, value: literal } = condition;
@@ -8,6 +10,34 @@ function matches(value, condition) {
     if (operator === '=') return literal === '';
     if (operator === '!=') return literal !== '';
     return false;
+  }
+  if (condition.columnType === 'number' || condition.columnType === 'date') {
+    if (literal === '') return false;
+    const comparison = condition.columnType === 'number'
+      ? new Big(value.value).cmp(new Big(condition.parsed.value))
+      : value.value.localeCompare(condition.parsed.value);
+    switch (operator) {
+      case '=': return comparison === 0;
+      case '!=': return comparison !== 0;
+      case '>': return comparison > 0;
+      case '<': return comparison < 0;
+      case '>=': return comparison >= 0;
+      case '<=': return comparison <= 0;
+      default: throw new Error('Operador de filtro no válido.');
+    }
+  }
+  if (condition.columnType === 'boolean') {
+    if (literal === '') return false;
+    const right = condition.parsed;
+    switch (operator) {
+      case '=': return value === right;
+      case '!=': return value !== right;
+      case '>': return value > right;
+      case '<': return value < right;
+      case '>=': return value >= right;
+      case '<=': return value <= right;
+      default: throw new Error('Operador de filtro no válido.');
+    }
   }
   let right = literal;
   if (typeof value === 'number') {
@@ -60,9 +90,23 @@ function createReport(logic, sheets) {
     const groups = logic.groups.filter((item) => item.sheet === sheet.name)
       .map((item) => ({ column: item.column, index: sheet.headers.indexOf(item.column) }));
     const conditions = logic.conditions.filter((item) => item.sheet === sheet.name)
-      .map((item) => ({ ...item, index: sheet.headers.indexOf(item.column) }));
+      .map((item) => {
+        const index = sheet.headers.indexOf(item.column);
+        const columnType = sheet.columnTypes && sheet.columnTypes[index];
+        let parsed;
+        if (item.value !== '' && ['number', 'date', 'boolean'].includes(columnType)) {
+          const booleanText = item.value.trim().toLowerCase();
+          parsed = columnType === 'boolean' && ['true', 'false'].includes(booleanText)
+            ? booleanText === 'true' : Typing.convert(item.value, columnType);
+          if (parsed === null) throw new Error(`El filtro de ${JSON.stringify(item.column)} tiene un valor incompatible con su tipo.`);
+        }
+        return { ...item, index, columnType, parsed };
+      });
     const measures = logic.measures.filter((item) => item.sheet === sheet.name)
-      .map((item) => ({ ...item, index: item.operation === 'count' ? -1 : sheet.headers.indexOf(item.column) }));
+      .map((item) => {
+        const index = item.operation === 'count' ? -1 : sheet.headers.indexOf(item.column);
+        return { ...item, index, columnType: sheet.columnTypes && sheet.columnTypes[index] };
+      });
     const byId = new Map();
     let nextId = 0;
     const makeNode = (depth, value) => ({
@@ -75,6 +119,29 @@ function createReport(logic, sheets) {
       measures.forEach((measure, i) => {
         if (measure.operation === 'count') return;
         const value = row[measure.index];
+        if (measure.columnType === 'number') {
+          if (Typing.isEmpty(value)) return;
+          const stat = node.stats[i];
+          const decimal = new Big(value.value);
+          if (!stat.count) {
+            stat.sum = new Big(0);
+            stat.min = decimal;
+            stat.max = decimal;
+          }
+          stat.count++;
+          stat.sum = stat.sum.plus(decimal);
+          if (decimal.lt(stat.min)) stat.min = decimal;
+          if (decimal.gt(stat.max)) stat.max = decimal;
+          return;
+        }
+        if (measure.columnType === 'date') {
+          if (Typing.isEmpty(value) || !['min', 'max'].includes(measure.operation)) return;
+          const stat = node.stats[i];
+          if (!stat.count || value.value < stat.min.value) stat.min = value;
+          if (!stat.count || value.value > stat.max.value) stat.max = value;
+          stat.count++;
+          return;
+        }
         if (typeof value !== 'number' || !Number.isFinite(value)) return;
         const stat = node.stats[i];
         stat.count++;
@@ -92,12 +159,13 @@ function createReport(logic, sheets) {
       update(node, row);
       groups.forEach((group, depth) => {
         const value = row[group.index] == null || row[group.index] === '' ? null : row[group.index];
-        if (!node.children.has(value)) {
+        const key = value && typeof value === 'object' ? `${value.type}:${value.value}` : value;
+        if (!node.children.has(key)) {
           const child = makeNode(depth, value);
-          node.children.set(value, child);
+          node.children.set(key, child);
           byId.set(child.id, child);
         }
-        node = node.children.get(value);
+        node = node.children.get(key);
         update(node, row);
       });
       node.rows.push(index);
@@ -107,6 +175,18 @@ function createReport(logic, sheets) {
         const stat = node.stats[i];
         if (measure.operation === 'count') return node.count;
         if (!stat.count) return null;
+        if (measure.columnType === 'number') {
+          let result;
+          if (measure.operation === 'sum') result = stat.sum;
+          else if (measure.operation === 'average') {
+            const Decimal = Big();
+            Decimal.DP = 6;
+            Decimal.RM = Decimal.roundHalfUp;
+            result = new Decimal(stat.sum.toFixed()).div(stat.count);
+          } else result = measure.operation === 'min' ? stat.min : stat.max;
+          return { type: 'number', value: result.toFixed() };
+        }
+        if (measure.columnType === 'date') return measure.operation === 'min' ? stat.min : stat.max;
         if (measure.operation === 'sum') return stat.sum;
         if (measure.operation === 'average') return stat.sum / stat.count;
         return measure.operation === 'min' ? stat.min : stat.max;

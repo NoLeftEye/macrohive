@@ -10,6 +10,11 @@ contextBridge.exposeInMainWorld('api', {
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setAccentColor: (color) => ipcRenderer.invoke('settings:set-accent', color),
   getRows: (sheet, start, count, sort = null) => ipcRenderer.invoke('excel:rows', { sheet, start, count, sort }),
+  getTypingProfile: (sheet) => ipcRenderer.invoke('typing:profile', sheet),
+  applyColumnType: (sheet, column, columnType, revision) =>
+    ipcRenderer.invoke('typing:apply', { sheet, column, columnType, revision }),
+  importTyping: (revision) => ipcRenderer.invoke('typing:import', revision),
+  exportTyping: () => ipcRenderer.invoke('typing:export'),
   createReport: (logic) => ipcRenderer.invoke('report:create', logic),
   getReportEntries: (reportId, sheet, start, count) =>
     ipcRenderer.invoke('report:entries', { reportId, sheet, start, count }),

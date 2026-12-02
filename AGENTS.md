@@ -44,6 +44,7 @@ virtualizada.
 | [`src/renderer/index.html`](src/renderer/index.html) | Estructura persistente, navegación, campo de búsqueda y política de seguridad de contenido. |
 | [`src/renderer/renderer.js`](src/renderer/renderer.js) | Ciclo de vida de secciones, interacción, carga, pestañas, caché y renderizado virtual de filas. |
 | [`src/renderer/logic-model.js`](src/renderer/logic-model.js) | Contrato y validación de documentos lógicos, referencias y compatibilidad con metadatos de hojas. |
+| [`src/renderer/typing-view.js`](src/renderer/typing-view.js) | Vista de tipado explícito, compatibilidad, referencias de las lógicas e importación/exportación. |
 | [`src/renderer/logic-view.js`](src/renderer/logic-view.js) | Editor de lógicas y ciclo de vida de su interfaz. |
 | [`src/renderer/report-view.js`](src/renderer/report-view.js) | Árbol de reportes y presentación virtualizada de resultados por hoja. |
 | [`src/renderer/styles.css`](src/renderer/styles.css) | Apariencia y dimensiones de la interfaz y la cuadrícula. |
@@ -51,7 +52,9 @@ virtualizada.
 | [`src/worker/report-engine.js`](src/worker/report-engine.js) | Evaluación de filtros, agrupaciones, medidas y consulta acotada de resultados. |
 | [`src/worker/sort.js`](src/worker/sort.js) | Comparación estable de filas por tipo, con vacíos al final. |
 | [`src/worker/excel-parser.js`](src/worker/excel-parser.js) | Lectura con ExcelJS, validación y conversión de celdas. |
-| [`src/worker/db.js`](src/worker/db.js) | SQLite (`better-sqlite3`): abre `TEMP/proyecto` o `<MACROHIVE_PROJECT_DIR>/proyecto` y guarda/carga la configuración del origen, las hojas (`column_types` reservado para tipado) y las filas JSON. |
+| [`src/worker/db.js`](src/worker/db.js) | SQLite (`better-sqlite3`): guarda y recupera origen, filas originales y tipos explícitos en `column_types`. |
+| [`src/worker/typing.js`](src/worker/typing.js) | Perfilado y conversión estricta y reversible de columnas; los decimales tipados usan `big.js`. |
+| [`src/worker/typing-document.js`](src/worker/typing-document.js) | Formato JSON de tipado y validación de hojas, columnas y compatibilidad antes de importar. |
 | [`src/worker/api-source.js`](src/worker/api-source.js) | Origen API: valida configuración y respuesta, ejecuta y prueba peticiones HTTP/HTTPS, detecta rutas candidatas y convierte un arreglo JSON de objetos en una hoja. |
 | [`src/renderer/source-view.js`](src/renderer/source-view.js) | Vista Origen de datos: selector de tipo y formulario exclusivo Excel o API. |
 | [`src/renderer/settings-view.js`](src/renderer/settings-view.js) | Vista Configuración: grupos y selector de color de acento. |
@@ -60,6 +63,7 @@ virtualizada.
 | [`test/parser.test.js`](test/parser.test.js) | Pruebas del parser con archivos Excel generados durante las pruebas. |
 | [`test/logic-model.test.js`](test/logic-model.test.js) | Pruebas del formato lógico y compatibilidad de referencias. |
 | [`test/report-engine.test.js`](test/report-engine.test.js) | Pruebas del cálculo y navegación de resultados de reportes. |
+| [`test/typing.test.js`](test/typing.test.js) | Pruebas de conversiones, precisión decimal, fechas y documentos de tipado. |
 | [`test/ui.test.js`](test/ui.test.js) y [`test/fixtures`](test/fixtures) | Pruebas de interfaz Electron y de importación/exportación mediante IPC. |
 | [`.gitignore`](.gitignore) | Exclusiones de Git, incluidas `node_modules` y `.env`. |
 
@@ -71,6 +75,7 @@ virtualizada.
 index.html + styles.css + renderer.js
             |               |
             |               +---- logic-view.js ---- logic-model.js
+            |               +---- typing-view.js
             |               +---- report-view.js
             |               +---- source-view.js (Excel o API)
             |                       | estado y metadatos en el renderer
@@ -79,12 +84,13 @@ index.html + styles.css + renderer.js
          preload.js
             | IPC de Electron
             v
-          main.js ---- diálogos nativos y archivos JSON de lógicas
+          main.js ---- diálogos nativos y archivos JSON de lógicas y tipado
             | utilityProcess: mensajes con id
             v
        worker/worker.js ---- report-engine.js
             |                 |
             |                 +---- db.js ---- SQLite: TEMP/proyecto
+            +---- typing.js y typing-document.js ---- big.js
             +---- excel-parser.js ---- ExcelJS ---- archivo .xlsx
             +---- api-source.js ------ fetch ---- API HTTP/HTTPS
 ```
@@ -138,8 +144,8 @@ privilegiadas mediante el puente de `preload.js`, no importando módulos de Node
   la carga inicial posterior lee el dataset persistido, no repite la petición.
 
 La barra lateral mantiene una sola sección montada: Origen de datos, Tipado de
-datos, Vista de datos, Lógicas, Reportes, Configuración o Análisis. Tipado está
-vacío, Análisis es un ejemplo y el campo superior aún
+datos, Vista de datos, Lógicas, Reportes, Configuración o Análisis. Análisis es
+un ejemplo y el campo superior aún
 no ejecuta búsquedas. El menú junto al título muestra acciones pendientes, deshabilitadas.
 Al salir de la vista de datos se desmonta su DOM, se retiran sus escuchadores, se cancela
 el renderizado programado y se invalida cualquier respuesta pendiente; además,
@@ -163,6 +169,42 @@ otro origen. El worker ordena todas las filas sin modificar las originales; el �
 mostrado corresponde a la posición en la vista ordenada. Los números, booleanos y
 textos se ordenan por tipo, con comparación de texto en español y numérica; los
 vacíos van al final en ambas direcciones y los empates mantienen el orden original.
+
+### Tipado de datos
+
+`column_types` contiene un arreglo JSON alineado con los encabezados, con `null`
+para Original o `text`, `number`, `date` y `boolean` para tipos explícitos.
+Un valor SQL `NULL` significa que todas las columnas están en Original. El worker
+conserva los datos originales y materializa las conversiones; antes de persistir
+una indicación valida la columna completa y verifica la revisión del dataset.
+Reemplazar el origen descarta el tipado; cambiarlo invalida el reporte y los
+órdenes en caché.
+
+Importar y exportar usa JSON versionado con todas las hojas y columnas. Al
+importar se exige correspondencia exacta de nombres, sin importar el orden, y
+se validan todos los valores antes de guardar todas las hojas en una transacción.
+Los documentos de tipado no incluyen datos ni configuración del origen y
+comparten el límite de 10 MB de los documentos lógicos.
+El documento usa `format: "macrohive-column-types"`, `version: 1` y
+`sheets: [{ name, columns: [{ name, type }] }]`; `type` puede ser `null` o
+uno de los tipos explícitos indicados arriba. No se admiten hojas o columnas
+duplicadas, faltantes o adicionales. Importar reemplaza las indicaciones de todas
+las hojas, incluyendo las que vuelven a Original mediante `null`.
+
+La vista ofrece solo tipos compatibles, permite volver a Original y muestra
+hasta tres ejemplos por tipo incompatible en el tooltip. Sus conteos y el panel
+derecho se calculan a partir de las referencias de todas las lógicas en memoria.
+El selector de hoja aparece cuando hay varias; importar y exportar requieren
+datos cargados y actúan sobre el conjunto completo.
+
+Los decimales tipados se representan entre procesos como
+`{ type: 'number', value: '<decimal>' }` y las fechas como
+`{ type: 'date', value: 'AAAA-MM-DD' }`. No convertir decimales tipados a
+`Number`: filtros, agrupaciones, agregados y orden usan `big.js`. El promedio se
+redondea a seis decimales, mitad hacia arriba. Las fechas se comparan como días
+de calendario, sin zona horaria, y permiten mínimo y máximo. Las reglas de
+entrada y límites están en el README. Las lógicas no incluyen el tipado y las
+columnas Original conservan su semántica anterior.
 
 ### Lógicas
 
@@ -276,16 +318,19 @@ Detalle no se reordena.
 En Detalle, los grupos siguen el orden de la lógica y la primera aparición de
 cada valor; pueden expandirse para ver grupos anidados y las filas filtradas
 con todas sus columnas. Sin grupos se muestran las filas directamente. Se
-muestran medidas en cada grupo y el total de la hoja. Conteo incluye todas las filas filtradas;
-las demás medidas solo consideran celdas numéricas y devuelven `—` si no hay
-valores numéricos. Los vacíos se agrupan juntos.
+muestran medidas en cada grupo y el total de la hoja. Conteo incluye todas las
+filas filtradas; suma y promedio consideran valores numéricos, y mínimo y máximo
+también admiten fechas tipadas. Las medidas devuelven `—` cuando no hay valores
+compatibles. Los vacíos se agrupan juntos.
 
-En filtros, los literales se convierten a número o booleano (`true`/`false`,
+En columnas Original, los literales se convierten a número o booleano (`true`/`false`,
 sin distinguir mayúsculas ni espacios exteriores) según el tipo de la celda;
 una conversión inválida no coincide. Los demás valores se comparan como texto,
 respetando mayúsculas. Vacío es igual al literal vacío, distinto de un literal
 no vacío y no participa en comparaciones de orden. Las fechas convertidas a ISO
-por el parser se comparan como texto.
+por el parser se comparan como texto en modo Original. En columnas tipadas se
+usan las reglas del tipo explícito; un literal incompatible causa un error al
+generar el reporte, y las fechas se comparan cronológicamente.
 
 El worker conserva el resultado y la interfaz solicita bloques de hasta 200
 entradas para cualquiera de las vistas; ambas se renderizan virtualmente. Se
@@ -301,7 +346,7 @@ Exportar reportes queda pendiente; exportar lógicas sigue estando disponible.
 | --- | --- |
 | `pickFile()` / `excel:pick` | Abre el diálogo nativo; devuelve una ruta o `null` si se cancela. |
 | `pathForFile(file)` | Obtiene en preload la ruta de un archivo arrastrado mediante `webUtils`. |
-| `loadExcel(filePath)` / `excel:load` | Carga y persiste un `.xlsx`; devuelve `{ ok: true, sheets, source }` o `{ ok: false, validation, message }`. Cada hoja de `sheets` tiene `{ name, headers, rowCount }`. |
+| `loadExcel(filePath)` / `excel:load` | Carga y persiste un `.xlsx`; devuelve `{ ok: true, sheets, source }` o `{ ok: false, validation, message }`. Cada hoja de `sheets` tiene `{ name, headers, rowCount, columnTypes }`. |
 | `loadApi(config)` / `api:load` | Carga y persiste la API configurada; devuelve `{ ok: true, sheets, source }` o `{ ok: false, validation, message }`. |
 | `testApi(config)` / `api:test` | Prueba la petición sin guardar el dataset; devuelve estado, duración, columnas/registros y candidatas, o un error. |
 | `openProject()` / `project:open` | Abre o crea la base SQLite del proyecto y devuelve `{ ok: true, sheets, source }` para restaurar el dataset persistido. |
@@ -309,6 +354,10 @@ Exportar reportes queda pendiente; exportar lógicas sigue estando disponible.
 | `setAccentColor(color)` / `settings:set-accent` | Valida un color hexadecimal `#rrggbb`, lo guarda y devuelve la configuración actualizada. |
 | `onProgress(callback)` / `excel:progress` | Entrega objetos `{ sheet, rows }`; la notificación final de cada hoja también contiene `done: true`. |
 | `getRows(sheet, start, count, sort)` / `excel:rows` | Recibe el índice de hoja, inicio, cantidad y orden opcional `{ column, direction }`; devuelve un arreglo de filas, cada una un arreglo de valores. |
+| `getTypingProfile(sheet)` / `typing:profile` | Devuelve `{ revision, columns }` con tipo observado, tipos compatibles y ejemplos de incompatibilidad por columna. |
+| `applyColumnType(sheet, column, columnType, revision)` / `typing:apply` | Aplica un tipo explícito o `null` para Original; valida revisión y compatibilidad y devuelve `{ revision, sheets }`. |
+| `importTyping(revision)` / `typing:import` | Abre y valida un documento de tipado; devuelve `{ revision, sheets }` tras aplicarlo o `null` si se cancela. |
+| `exportTyping()` / `typing:export` | Exporta el tipado actual mediante un diálogo nativo; devuelve `true` si guardó o `false` si se canceló. |
 | `createReport(logic)` / `report:create` | Valida y calcula el reporte; devuelve `{ reportId, sheets }` con metadatos, medidas y conteos por hoja. |
 | `getReportEntries(reportId, sheet, start, count)` / `report:entries` | Devuelve hasta 200 grupos o filas visibles de una hoja; rechaza reportes obsoletos. |
 | `getReportSummary(reportId, sheet, start, count, sort)` / `report:summary` | Devuelve hasta 200 combinaciones de valores agrupados y sus medidas, con orden opcional `{ column, direction }`; rechaza reportes obsoletos. |
@@ -318,10 +367,12 @@ Exportar reportes queda pendiente; exportar lógicas sigue estando disponible.
 | `confirmLogicReplacement()` / `logic:confirm-replace` | Devuelve `save`, `discard` o `cancel` antes de reemplazar un origen con lógicas. |
 
 Entre `main.js` y `worker.js`, las solicitudes `project-open`, `load`,
-`load-api`, `test-api`, `rows`, `report`, `report-entries`, `report-summary` y
+`load-api`, `test-api`, `rows`, `typing-profile`, `typing-apply`,
+`typing-import`, `typing-export`, `report`, `report-entries`, `report-summary` y
 `report-toggle` llevan un `id`. El worker responde con el mismo `id` y un tipo
 `progress`, `loaded`, `tested`, `rows`, `report`, `report-entries`,
-`report-summary`, `report-toggle` o `error`. Los errores incluyen `message` y
+`report-summary`, `report-toggle`, `typing-profile`, `typing-applied`,
+`typing-export` o `error`. Los errores incluyen `message` y
 la marca `validation`; si el proceso auxiliar termina, el principal rechaza
 las solicitudes pendientes. El parser Excel devuelve
 `{ sheets: [{ name, headers, rows }] }`; el origen API devuelve una hoja con la
@@ -358,6 +409,7 @@ cifrado; la restauración de inicio lee SQLite y no vuelve a solicitar la API.
 | Canales IPC, argumentos, metadatos, progreso o errores | Mantener sincronizados `renderer.js`, `preload.js`, `main.js` y, cuando corresponda, el protocolo de `worker.js` y la salida del parser. Una modificación en un extremo del contrato afecta a los demás. |
 | Retención de datos, solicitudes de filas o ciclo de vida del worker | `worker.js` y `main.js`; revisar también la caché y el renderizado en `renderer.js`. El worker conserva las filas hasta una nueva carga o su terminación. |
 | Ubicación, esquema o transacciones de persistencia | `main.js` (directorio del proyecto), `db.js`, `worker.js` y `test/source.test.js`; mantener sincronizada la descripción de restauración al inicio y reemplazo del dataset. |
+| Tipado, compatibilidad o documentos JSON de tipos | `typing-view.js`, `typing.js`, `typing-document.js`, `db.js`, `worker.js`, `main.js` y `preload.js`; revisar cálculos y presentación en `report-engine.js`, `sort.js`, `report-view.js` y `renderer.js`. Cubrir conversión, persistencia e IPC con `test/typing.test.js`, `test/source.test.js` y `test/fixtures/report-ipc-runner.cjs`. |
 | Editor, tablas, modales o expresiones de Lógicas | `logic-view.js` y `styles.css`; revisar el montaje y estado de sesión en `renderer.js` y los flujos de interfaz en `test/fixtures/ui-runner.cjs`. |
 | Cálculo o visualización de Reportes | `report-engine.js`, `worker.js`, `main.js`, `preload.js`, `report-view.js`, `renderer.js` y `styles.css`; revisar las pruebas del motor y el flujo IPC de reportes. |
 | Formato, validación o compatibilidad de Lógicas | `logic-model.js` y `test/logic-model.test.js`; mantener coherentes el editor, la importación/exportación, la versión y este mapa. Revisar `main.js`, `preload.js` y `test/fixtures/logic-ipc-runner.cjs` si cambian los diálogos o el intercambio de archivos. |
@@ -387,6 +439,12 @@ pruebas de Node en `test/`; `package` empaqueta y `make` genera distribuibles
 según la configuración de Forge y la plataforma. Las pruebas cubren el parser,
 el formato de lógicas, transiciones de interfaz con un puente simulado y la
 importación/exportación con IPC y archivos reales.
+Para verificar específicamente el tipado y su flujo Electron:
+
+```sh
+node --test test\typing.test.js test\source.test.js
+node --test --test-name-pattern="genera reportes" test\ui.test.js
+```
 
 ## Mantener este AGENTS.md
 

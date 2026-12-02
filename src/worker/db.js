@@ -55,13 +55,26 @@ function saveDataset(db, source, sheets) {
 }
 
 function loadDataset(db) {
-  const sheetRows = db.prepare('SELECT id, name, headers FROM sheets ORDER BY position').all();
+  const sheetRows = db.prepare('SELECT id, name, headers, column_types FROM sheets ORDER BY position').all();
   const selectRows = db.prepare('SELECT data FROM rows WHERE sheet_id = ? ORDER BY idx');
   return sheetRows.map((s) => ({
     name: s.name,
     headers: JSON.parse(s.headers),
     rows: selectRows.all(s.id).map((r) => JSON.parse(r.data)),
+    ...(s.column_types === null ? {} : { columnTypes: JSON.parse(s.column_types) }),
   }));
+}
+
+function saveColumnTypes(db, position, types) {
+  const result = db.prepare('UPDATE sheets SET column_types = ? WHERE position = ?')
+    .run(types.every((type) => type === null) ? null : JSON.stringify(types), position);
+  if (result.changes !== 1) throw new Error('La hoja ya no está disponible.');
+}
+
+function saveAllColumnTypes(db, typesBySheet) {
+  db.transaction(() => {
+    typesBySheet.forEach((types, position) => saveColumnTypes(db, position, types));
+  })();
 }
 
 function getSource(db) {
@@ -69,4 +82,4 @@ function getSource(db) {
   return row ? { type: row.type, config: JSON.parse(row.config), loadedAt: row.loaded_at } : null;
 }
 
-module.exports = { openProject, saveDataset, loadDataset, getSource };
+module.exports = { openProject, saveDataset, loadDataset, saveColumnTypes, saveAllColumnTypes, getSource };

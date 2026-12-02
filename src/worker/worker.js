@@ -4,11 +4,15 @@ const ReportEngine = require('./report-engine');
 const { sortRows } = require('./sort');
 const Db = require('./db');
 const { fetchApiSheet, testApi, ApiSourceError } = require('./api-source');
+const Typing = require('./typing');
+const TypingDocument = require('./typing-document');
 
 let db = null;
 let data = null;
+let original = null;
 let report = null;
 let sortedSheets = new Map();
+let revision = 0;
 
 function currentReport(id) {
   if (!report || report.id !== id) throw new Error('El reporte ya no está disponible. Actualízalo.');
@@ -16,14 +20,17 @@ function currentReport(id) {
 }
 
 function sheetsMeta() {
-  return data.map((s) => ({ name: s.name, headers: s.headers, rowCount: s.rows.length }));
+  return data.map((s) => ({ name: s.name, headers: s.headers, rowCount: s.rows.length,
+    columnTypes: s.columnTypes || s.headers.map(() => null) }));
 }
 
 // Los datos se persisten en "proyecto" y la vista se alimenta siempre desde ahí.
 function hydrateFromProject() {
-  data = Db.loadDataset(db);
+  original = Db.loadDataset(db);
+  data = original.map((sheet) => sheet.columnTypes ? Typing.apply(sheet, sheet.columnTypes) : sheet);
   report = null;
   sortedSheets = new Map();
+  revision++;
   return { sheets: data.length ? sheetsMeta() : [], source: Db.getSource(db) };
 }
 
@@ -52,6 +59,45 @@ process.parentPort.on('message', async ({ data: msg }) => {
       process.parentPort.postMessage({ id: msg.id, type: 'loaded', ...hydrateFromProject() });
     } else if (msg.type === 'test-api') {
       process.parentPort.postMessage({ id: msg.id, type: 'tested', result: await testApi(msg.config) });
+    } else if (msg.type === 'typing-profile') {
+      const sheet = original && original[msg.sheet];
+      if (!sheet) throw new Error('La hoja ya no está disponible.');
+      process.parentPort.postMessage({ id: msg.id, type: 'typing-profile', revision, columns: Typing.profile(sheet) });
+    } else if (msg.type === 'typing-export') {
+      process.parentPort.postMessage({ id: msg.id, type: 'typing-export', document: TypingDocument.makeDocument(original) });
+    } else if (msg.type === 'typing-import') {
+      if (msg.revision !== revision) throw new Error('Los datos cambiaron. Actualiza el tipado.');
+      const { types, converted } = TypingDocument.prepareImport(msg.text, original);
+      Db.saveAllColumnTypes(db, types);
+      original.forEach((sheet, index) => { sheet.columnTypes = types[index]; });
+      data = converted;
+      report = null;
+      sortedSheets = new Map();
+      revision++;
+      process.parentPort.postMessage({ id: msg.id, type: 'typing-applied', revision, sheets: sheetsMeta() });
+    } else if (msg.type === 'typing-apply') {
+      const sheet = original && original[msg.sheet];
+      if (!sheet || msg.revision !== revision) throw new Error('Los datos cambiaron. Actualiza el tipado.');
+      if (!Number.isSafeInteger(msg.column) || msg.column < 0 || msg.column >= sheet.headers.length ||
+          (msg.columnType !== null && !Typing.TYPES.includes(msg.columnType))) {
+        throw new Error('La solicitud de tipado no es válida.');
+      }
+      const types = [...(sheet.columnTypes || sheet.headers.map(() => null))];
+      if (msg.columnType !== null) {
+        const info = Typing.profileColumn(sheet, msg.column);
+        if (!info.compatible.includes(msg.columnType)) {
+          throw new Error(`Tipado incompatible en ${JSON.stringify(sheet.headers[msg.column])}.`);
+        }
+      }
+      types[msg.column] = msg.columnType;
+      const converted = Typing.apply(sheet, types);
+      Db.saveColumnTypes(db, msg.sheet, types);
+      sheet.columnTypes = types;
+      data[msg.sheet] = converted;
+      report = null;
+      sortedSheets = new Map();
+      revision++;
+      process.parentPort.postMessage({ id: msg.id, type: 'typing-applied', revision, sheets: sheetsMeta() });
     } else if (msg.type === 'rows') {
       const sheet = data && data[msg.sheet];
       if (!sheet || !Number.isSafeInteger(msg.start) || msg.start < 0 ||

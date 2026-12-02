@@ -92,7 +92,7 @@ function mountReports(section, state) {
 
   function measureText(measures, values) {
     return measures.map((measure, i) =>
-      `${names[measure.operation]}${measure.column ? ` (${measure.column})` : ''}: ${values[i] === null ? '—' : values[i].toLocaleString()}`
+      `${names[measure.operation]}${measure.column ? ` (${measure.column})` : ''}: ${values[i] === null ? '—' : typeof values[i] === 'number' ? values[i].toLocaleString() : displayValue(values[i])}`
     ).join(' · ');
   }
 
@@ -189,11 +189,11 @@ function mountReports(section, state) {
           if (mode === 'summary') {
             entry.values.forEach((value, column) => {
               const text = value == null ? (column < sheet.groups.length ? '(vacío)' : '—')
-                : typeof value === 'number' && column >= sheet.groups.length ? value.toLocaleString() : value;
-              line.append(cell(text, typeof value === 'number' ? 'num' : ''));
+                : typeof value === 'number' && column >= sheet.groups.length ? value.toLocaleString() : displayValue(value);
+              line.append(cell(text, isNumericValue(value) ? 'num' : ''));
             });
           } else if (entry.type === 'group') {
-            const label = `${entry.column}: ${entry.value == null || entry.value === '' ? '(vacío)' : String(entry.value)} · ${entry.rowCount.toLocaleString()} filas` +
+            const label = `${entry.column}: ${entry.value == null || entry.value === '' ? '(vacío)' : displayValue(entry.value)} · ${entry.rowCount.toLocaleString()} filas` +
               (sheet.measures.length ? ` · ${measureText(sheet.measures, entry.measures)}` : '');
             const button = node('button', 'report-group', `${entry.expanded ? '▾' : '▸'} ${label}`);
             button.type = 'button';
@@ -204,7 +204,7 @@ function mountReports(section, state) {
             line.append(button);
           } else {
             line.append(cell(entry.index + 1, 'idx'), ...entry.values.map((value) =>
-              cell(value == null ? '' : value, typeof value === 'number' ? 'num' : '')));
+              cell(value == null ? '' : displayValue(value), isNumericValue(value) ? 'num' : '')));
           }
           fragment.append(line);
         }

@@ -88,7 +88,7 @@ async function loadFrom(loader) {
     state.status = '';
     opening = false;
     if (loaded && activeSection === 'source') showSection('excel');
-    else if (['source', 'excel', 'logic', 'reports'].includes(activeSection)) showSection(activeSection, true);
+    else if (['source', 'excel', 'logic', 'reports', 'typing'].includes(activeSection)) showSection(activeSection, true);
   }
   return loaded;
 }
@@ -137,6 +137,10 @@ function showSection(name, force = false) {
     disposeSection = mountLogic(section, state, { showError, exportLogics });
   } else if (name === 'reports') {
     disposeSection = mountReports(section, state);
+  } else if (name === 'typing') {
+    disposeSection = mountTyping(section, state, showError, () => {
+      if (['excel', 'reports'].includes(activeSection)) showSection(activeSection, true);
+    });
   } else if (name === 'settings') {
     disposeSection = mountSettings(section, state, applySettings, showError);
   } else {
@@ -355,7 +359,7 @@ function mountExcel(section) {
       row.className = 'row';
       row.append(cell(r + 1, 'idx'));
       for (const value of data) {
-        row.append(cell(value == null ? '' : value, typeof value === 'number' ? 'num' : ''));
+        row.append(cell(value == null ? '' : displayValue(value), isNumericValue(value) ? 'num' : ''));
       }
       fragment.append(row);
     }
@@ -371,6 +375,17 @@ function mountExcel(section) {
     controller.abort();
     cache.clear();
   };
+}
+
+function displayValue(value) {
+  if (!value || typeof value !== 'object') return value;
+  if (value.type === 'number') return value.value;
+  if (value.type === 'date') return `${value.value.slice(8, 10)}/${value.value.slice(5, 7)}/${value.value.slice(0, 4)}`;
+  return String(value);
+}
+
+function isNumericValue(value) {
+  return typeof value === 'number' || (value && value.type === 'number');
 }
 
 function cell(text, cls = '') {
@@ -419,7 +434,7 @@ async function init() {
     showError(err.message);
   }
   if (state.sheets.length && activeSection === 'source') showSection('excel');
-  else if (['source', 'excel', 'logic', 'reports'].includes(activeSection)) showSection(activeSection, true);
+  else if (['source', 'excel', 'logic', 'reports', 'typing'].includes(activeSection)) showSection(activeSection, true);
 }
 
 async function start() {

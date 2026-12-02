@@ -145,6 +145,16 @@ ipcMain.handle('excel:rows', async (_e, { sheet, start, count, sort }) => {
   return res.rows;
 });
 
+ipcMain.handle('typing:profile', async (_event, sheet) => {
+  const res = await request({ type: 'typing-profile', sheet });
+  return { revision: res.revision, columns: res.columns };
+});
+
+ipcMain.handle('typing:apply', async (_event, { sheet, column, columnType, revision }) => {
+  const res = await request({ type: 'typing-apply', sheet, column, columnType, revision });
+  return { revision: res.revision, sheets: res.sheets };
+});
+
 ipcMain.handle('report:create', async (_event, logic) => {
   const res = await request({ type: 'report', logic });
   return { reportId: res.reportId, sheets: res.sheets };
@@ -165,31 +175,48 @@ ipcMain.handle('report:toggle', async (_event, { reportId, sheet, groupId }) => 
   return res.visibleCount;
 });
 
-const MAX_LOGIC_BYTES = 10 * 1024 * 1024;
-ipcMain.handle('logic:import', async () => {
+const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+async function readJsonDocument(label, filterName) {
   const result = await dialog.showOpenDialog(win, {
     properties: ['openFile'],
-    filters: [{ name: 'Documento lógico', extensions: ['json'] }],
+    filters: [{ name: filterName, extensions: ['json'] }],
   });
   if (result.canceled) return null;
   const file = result.filePaths[0];
-  if ((await fs.stat(file)).size > MAX_LOGIC_BYTES) throw new Error('El documento lógico supera los 10 MB.');
+  if ((await fs.stat(file)).size > MAX_DOCUMENT_BYTES) throw new Error(`${label} supera los 10 MB.`);
   const text = await fs.readFile(file, 'utf8');
-  if (Buffer.byteLength(text, 'utf8') > MAX_LOGIC_BYTES) throw new Error('El documento lógico supera los 10 MB.');
+  if (Buffer.byteLength(text, 'utf8') > MAX_DOCUMENT_BYTES) throw new Error(`${label} supera los 10 MB.`);
   return text;
-});
+}
 
-ipcMain.handle('logic:export', async (_event, text) => {
-  if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > MAX_LOGIC_BYTES) {
-    throw new Error('El documento lógico no es válido o supera los 10 MB.');
+async function saveJsonDocument(text, label, filterName, defaultPath) {
+  if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > MAX_DOCUMENT_BYTES) {
+    throw new Error(`${label} no es válido o supera los 10 MB.`);
   }
   const result = await dialog.showSaveDialog(win, {
-    defaultPath: 'logicas.json',
-    filters: [{ name: 'Documento lógico', extensions: ['json'] }],
+    defaultPath,
+    filters: [{ name: filterName, extensions: ['json'] }],
   });
   if (result.canceled || !result.filePath) return false;
   await fs.writeFile(result.filePath, text, 'utf8');
   return true;
+}
+
+ipcMain.handle('logic:import', () => readJsonDocument('El documento lógico', 'Documento lógico'));
+ipcMain.handle('logic:export', (_event, text) =>
+  saveJsonDocument(text, 'El documento lógico', 'Documento lógico', 'logicas.json'));
+
+ipcMain.handle('typing:import', async (_event, revision) => {
+  const text = await readJsonDocument('El documento de tipado', 'Tipado de datos');
+  if (text === null) return null;
+  const res = await request({ type: 'typing-import', revision, text });
+  return { revision: res.revision, sheets: res.sheets };
+});
+
+ipcMain.handle('typing:export', async () => {
+  const res = await request({ type: 'typing-export' });
+  return saveJsonDocument(JSON.stringify(res.document, null, 2),
+    'El documento de tipado', 'Tipado de datos', 'tipado.json');
 });
 
 ipcMain.handle('logic:confirm-replace', async () => {

@@ -4,8 +4,8 @@ App Electron (tema oscuro) que carga datos desde archivos Excel `.xlsx` o una AP
 
 - Reglas de Excel: la primera fila de cada hoja son encabezados (texto, sin vacíos ni duplicados) y no se aceptan fórmulas; si se incumplen se muestra el error y no se continúa.
 - El análisis de Excel y las peticiones API corren en un `utilityProcess`; la UI pide solo las filas visibles.
-- La barra lateral incluye Origen de datos, Tipado de datos, Vista de datos, Lógicas, Reportes, Configuración y Análisis. Tipado de datos está vacío.
-- En **Configuración > Apariencia** se puede cambiar el color de acento de toda la aplicación. La selección se guarda en `Macrohive.config.json`, junto al ejecutable o en la raíz del proyecto durante desarrollo. Al iniciar se crea con el azul predeterminado si no existe; si está corrupto se muestra un aviso y se restablece. Si no se puede leer o escribir, se muestra un error y se cierra la aplicación.
+- La barra lateral incluye Origen de datos, Tipado de datos, Vista de datos, Lógicas, Reportes, Configuración y Análisis.
+- En **Configuración**, selecciona **Apariencia** en la barra lateral y usa **Color de acento** en la columna de opciones. Al confirmar el color, se guarda y se aplica a toda la aplicación sin reiniciarla. La selección se conserva en `Macrohive.config.json`, junto al ejecutable o en la raíz del proyecto durante desarrollo, independientemente de `MACROHIVE_PROJECT_DIR`. Al iniciar se crea con el azul predeterminado (`#007acc`) si no existe; si está corrupto o es inválido se muestra un aviso y se restablece. Si no se puede leer o escribir, por ejemplo por falta de permisos en la carpeta de instalación, se muestra un error y se cierra la aplicación.
 - **Origen de datos**: se elige primero el tipo (Archivo Excel o API) y solo se muestra el formulario correspondiente. Excel admite `.xlsx`; la primera fila debe contener encabezados válidos y no se permiten fórmulas. La API admite HTTP/HTTPS y los métodos GET, POST, PUT, PATCH y DELETE; puede enviar un header Authorization y un body opcional (desactivado por defecto y no disponible con GET; se envía con `Content-Type: application/json` cuando no está vacío). **Tests** ejecuta la petición y valida la respuesta sin guardar datos; también detecta arreglos de objetos en la raíz o hasta cuatro niveles de propiedades para ayudar a elegir **Propiedad de datos** (por ejemplo `data` o `resultado.items`; vacío = raíz). Para cargar, la respuesta debe ser un arreglo JSON no vacío de objetos. La unión de sus claves forma los encabezados; los valores `null` o ausentes quedan vacíos, y los valores objeto se guardan como texto JSON. Las peticiones tienen un límite de 30 segundos y las respuestas un máximo de 100 MB. La vista principal es Origen de datos si no hay dataset persistido y Vista de datos si lo hay.
 - **Persistencia**: el dataset y la configuración del origen se guardan con SQLite (`better-sqlite3`) en `TEMP/proyecto` por defecto, dentro de la raíz de la app (ignorado por Git). Se puede cambiar el directorio base con `MACROHIVE_PROJECT_DIR`. Al iniciar, se recuperan el origen y los datos guardados; la API no se vuelve a consultar automáticamente. El header Authorization se guarda tal cual en la configuración SQLite. SQLite y las peticiones de red se ejecutan en el `utilityProcess`; tras cargar un origen, la vista se alimenta desde el dataset persistido en `proyecto`.
 - La **Vista de datos** solo muestra los datos del proyecto; el dataset permanece en memoria del worker para volver sin recargar.
@@ -23,13 +23,44 @@ App Electron (tema oscuro) que carga datos desde archivos Excel `.xlsx` o una AP
 
 Las referencias identifican hoja y columna por separado, incluso si sus nombres contienen espacios o puntos. Los nombres de lógica son únicos sin distinguir mayúsculas ni espacios exteriores. Los filtros admiten `=`, `!=`, `>`, `<`, `>=`, `<=`, Y y O; Y tiene precedencia sobre O. Los valores se guardan como texto literal y se interpretan al generar el reporte.
 
+## Tipado de datos
+
+Selecciona una hoja en **Tipado de datos**. La tabla muestra cada columna, su tipo original cuando puede determinarse, los tipos compatibles y el número de referencias en agrupaciones, medidas y filtros. Selecciona una columna para ver sus usos en todas las lógicas en el panel derecho. El conteo de filas no hace referencia a una columna. El círculo naranja muestra ejemplos de **Tipado incompatible** al colocar el puntero o el foco sobre él; los números de fila corresponden al dataset cargado, no necesariamente a la fila original de Excel.
+
+El tipo explícito solo se aplica si todos los valores no vacíos son compatibles. Una columna sin datos no admite un nuevo tipo. **Volver a Original** retira la indicación y restaura el comportamiento previo, sin modificar los datos importados. Los tipos se conservan al reiniciar, pero se descartan al sustituir el origen. Las lógicas exportadas no incluyen tipos y sus resultados dependen del dataset activo.
+
+Usa **Exportar** para guardar los tipos de todas las hojas en JSON y **Importar** para reemplazarlos desde otro archivo. El archivo debe contener exactamente las mismas hojas y columnas, con nombres idénticos; el orden puede ser diferente. También se comprueba la compatibilidad con los datos actuales. Si hay una discrepancia o un tipo incompatible, no se aplica ningún cambio. El archivo tiene un límite de 10 MB y no incluye filas ni configuración del origen. Por ejemplo:
+
+```json
+{
+  "format": "macrohive-column-types",
+  "version": 1,
+  "sheets": [{
+    "name": "Ventas",
+    "columns": [
+      { "name": "Importe", "type": "number" },
+      { "name": "Código", "type": null }
+    ]
+  }]
+}
+```
+
+Los valores de `type` son `text`, `number`, `date`, `boolean` o `null` para Original.
+
+- **Texto:** convierte valores de texto, números y booleanos a texto. No recupera ceros o precisión ya perdidos en el origen.
+- **Número:** acepta números y textos como `-1234.50` o `$1,234.50`, con punto decimal, comas de miles correctamente agrupadas y `$` opcional al principio. Se admiten hasta 38 dígitos significativos y 18 decimales. Los números tipados usan aritmética decimal: comparaciones, sumas, mínimo y máximo son exactos respecto de los valores recibidos; el promedio se redondea a seis decimales, con mitades alejadas de cero. Los números ya convertidos por Excel o JSON a JavaScript pueden haber perdido precisión antes del tipado.
+- **Fecha:** admite texto `D/M/AAAA` o `D-M-AAAA` y números enteros del sistema Excel 1900 (`1` = 01/01/1900). Se rechazan el serial 60, fracciones, valores anteriores a 1 y fechas inexistentes o posteriores a 9999. No se detecta el sistema Excel 1904; el lector tampoco identifica fechas a partir del formato visual de la celda. Las fechas se muestran como `DD/MM/AAAA`.
+- **Booleano:** acepta booleanos nativos, números o textos `1`/`0`, y textos `si`/`no`, `y`/`n` y `s`/`n`, sin distinguir mayúsculas. No se aceptan otras cadenas de origen, incluidas `true` y `false`.
+
+Los filtros sobre columnas tipadas interpretan sus literales según el tipo: las fechas usan los formatos de texto anteriores, los números las mismas reglas decimales y los booleanos también aceptan `true`/`false` como literales de filtro. Un literal incompatible se informa al generar el reporte. Las fechas admiten mínimo y máximo, pero no suma ni promedio. Cambiar el tipo puede modificar grupos, orden, filtros y medidas; los reportes se regeneran.
+
 ## Uso de Reportes
 
 Carga un origen, crea o importa lógicas y selecciona una en el árbol **Proyecto** de Reportes, que refleja el orden y los grupos configurados en Lógicas sin permitir modificarlos. Cada hoja referenciada se muestra por separado: sus propios filtros, grupos y medidas se aplican sin cruzar filas entre hojas. Elige la hoja en la barra de herramientas cuando haya varias.
 
 Por defecto, **Resumen** muestra una fila por combinación única de grupos y una columna por cada medida. Sin grupos, muestra las medidas totales de la hoja; sin grupos ni medidas no hay datos que resumir. En **Detalle** se pueden expandir y contraer los grupos para ver las filas filtradas; sin grupos se muestran directamente. Las medidas aparecen por grupo y en el total de la hoja. Al seleccionar otra lógica o volver a Reportes se abre Resumen con los datos actualizados; todavía no se pueden exportar reportes.
 
-Los literales se convierten a número o booleano (`true`/`false`) según el tipo de la celda; los demás valores se comparan como texto y con distinción de mayúsculas. Una conversión inválida no coincide. Los vacíos solo son iguales al literal vacío y no admiten comparaciones de orden. Conteo incluye todas las filas filtradas; suma, promedio, mínimo y máximo solo consideran celdas numéricas, y muestran `—` si no hay ninguna.
+En columnas Original, los literales se convierten a número o booleano (`true`/`false`) según el tipo de la celda; los demás valores se comparan como texto y con distinción de mayúsculas. Una conversión inválida no coincide. Los vacíos solo son iguales al literal vacío y no admiten comparaciones de orden. Conteo incluye todas las filas filtradas; las medidas consideran los valores compatibles con su operación y muestran `—` si no hay ninguno.
 
 Al ordenar, los números, booleanos y textos se comparan dentro de su tipo, en ese orden ascendente; los textos usan orden español y comparación numérica. Los valores vacíos quedan al final en ambas direcciones y los empates conservan su orden original.
 

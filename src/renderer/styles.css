@@ -58,6 +58,33 @@ body { display: flex; flex-direction: column; }
 .placeholder p { color: var(--muted); }
 
 .logic-workspace { display: flex; overflow: hidden; }
+.typing-workspace { display: flex; overflow: hidden; min-height: 0; }
+.typing-content { flex: 1; min-width: 0; padding: 18px; overflow: auto; }
+.typing-title { margin: 0 0 12px; font-size: 18px; font-weight: 500; }
+.typing-toolbar { display: flex; align-items: center; gap: 8px; padding: 8px;
+  background: var(--bg2); border: 1px solid var(--border); border-bottom: 2px solid var(--accent); }
+.typing-sheet-field { display: flex; align-items: center; gap: 8px; }
+.typing-actions { margin-left: auto; display: flex; gap: 6px; }
+.typing-actions button { white-space: nowrap; }
+.typing-description, .typing-status { color: var(--muted); }
+.typing-grid { overflow: auto; }
+.logic-table.typing-table th, .logic-table.typing-table td { height: auto; min-height: 28px; padding: 6px 8px; vertical-align: top; }
+.typing-table tbody tr.typing-selected { background: var(--accent-drop); }
+.typing-table select { max-width: 150px; }
+.typing-reset { margin-left: 6px; }
+.typing-table .typing-warning-cell { width: 52px; text-align: center; }
+.typing-warning { padding: 2px; background: transparent; color: #e7a64b; line-height: 1; }
+.typing-warning:hover, .typing-warning:focus-visible { background: #505050; }
+.typing-tooltip { position: fixed; z-index: 20; max-width: min(400px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px); overflow: auto; padding: 8px; color: var(--fg);
+  background: var(--bg3); border: 1px solid #555; border-radius: 3px; box-shadow: 0 2px 6px #0008;
+  white-space: normal; overflow-wrap: anywhere; }
+.typing-tooltip ul { margin: 6px 0 0; padding-left: 18px; }
+.typing-sidebar { flex: 0 0 280px; min-width: 0; padding: 18px; overflow: auto; border-left: 1px solid var(--border); }
+.typing-sidebar h2 { font-size: 15px; margin-top: 0; }
+.typing-sidebar h3, .typing-sidebar li { overflow-wrap: anywhere; }
+.typing-sidebar h4 { margin: 16px 0 4px; }
+.typing-sidebar p, .typing-sidebar ul { margin-top: 4px; }
 .settings-workspace { display: flex; overflow: hidden; }
 .settings-group { padding-left: 14px; }
 .settings-content { flex: 1; min-width: 0; overflow: auto; padding: 24px; }
@@ -154,10 +181,10 @@ body { display: flex; flex-direction: column; }
 .logic-grid-actions .tooltip { left: auto; right: 0; transform: none; }
 .logic-grid-empty { color: var(--muted); }
 .logic-field { display: flex; flex-direction: column; gap: 4px; min-width: 95px; color: var(--muted); font-size: 11px; }
-.logic-field input, .logic-field select { min-width: 0; max-width: 100%; height: 28px; padding: 3px 7px;
+.logic-field input, .logic-field select, .typing-workspace select { min-width: 0; max-width: 100%; height: 28px; padding: 3px 7px;
   color: var(--fg); background: #3c3c3c; border: 1px solid #555; border-radius: 2px; font: 13px "Segoe UI", system-ui, sans-serif; }
 .logic-header input { max-width: 400px; }
-.logic-field input:focus, .logic-field select:focus { outline: 1px solid var(--accent); }
+.logic-field input:focus, .logic-field select:focus, .typing-workspace select:focus { outline: 1px solid var(--accent); }
 .logic-dialog { width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 0;
   border: 1px solid var(--border); border-top: 3px solid var(--accent); background: var(--bg2); color: var(--fg); }
 .logic-dialog::backdrop { background: rgba(0,0,0,.65); }

@@ -11,6 +11,7 @@ app.getAppPath = () => directory;
 process.env.MACROHIVE_PROJECT_DIR = path.join(directory, 'TEMP');
 const excelFile = path.join(directory, 'datos.xlsx');
 const logicFile = path.join(directory, 'logicas.json');
+const typingFile = path.join(directory, 'tipado.json');
 const logic = {
   name: 'Ventas', groups: [{ sheet: 'Datos', column: 'Categoría' }],
   measures: [
@@ -25,8 +26,10 @@ const logic = {
 
 dialog.showOpenDialog = async (_window, options) => ({
   canceled: false,
-  filePaths: [options.filters[0].extensions.includes('xlsx') ? excelFile : logicFile],
+  filePaths: [options.filters[0].extensions.includes('xlsx') ? excelFile :
+    options.filters[0].name === 'Tipado de datos' ? typingFile : logicFile],
 });
+dialog.showSaveDialog = async () => ({ canceled: false, filePath: typingFile });
 
 app.on('browser-window-created', (_event, win) => {
   win.hide();
@@ -45,7 +48,7 @@ app.on('browser-window-created', (_event, win) => {
       const data = workbook.addWorksheet('Datos');
       data.addRows([['Categoría', 'Importe'], ['A', 10], ['A', 20], ['B', 5]]);
       const other = workbook.addWorksheet('Otra');
-      other.addRows([['Estado'], ['sí'], ['no']]);
+      other.addRows([['Estado', 'Vacía'], ['sí'], ['no']]);
       const many = workbook.addWorksheet('Escala');
       many.addRows([['Valor'], ...Array.from({ length: 250 }, (_, i) => [249 - i])]);
       const source = await JSZip.loadAsync(await workbook.xlsx.writeBuffer());
@@ -74,6 +77,92 @@ app.on('browser-window-created', (_event, win) => {
       assert.equal(app.getName(), 'Macrohive');
       assert.equal(win.getTitle(), 'Macrohive');
       assert.deepEqual(await evaluate('[...document.querySelectorAll("#tabs .tab")].map((tab) => tab.textContent)'), ['Datos', 'Otra', 'Escala']);
+      const staleReport = await evaluate(`window.api.createReport(${JSON.stringify(logic)})`);
+      await evaluate('document.querySelector(\'[data-section="typing"]\').click()');
+      await waitFor('document.querySelectorAll(".typing-table tbody tr").length === 2');
+      await evaluate(`(() => {
+        const select = document.querySelector('.typing-sheet');
+        select.value = '1'; select.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await waitFor('document.querySelectorAll(".typing-table tbody tr")[1]?.textContent.includes("Sin datos")');
+      assert.equal(await evaluate('document.querySelectorAll(".typing-table tbody tr")[1].querySelector("select").disabled'), true);
+      await evaluate(`(() => {
+        const select = document.querySelector('.typing-sheet');
+        select.value = '0'; select.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await waitFor('document.querySelector(".typing-table tbody tr")?.textContent.includes("Categoría")');
+      assert.equal(await evaluate('document.querySelectorAll(".typing-table tbody tr")[0].querySelector(\'option[value="number"]\')'), null);
+      await evaluate('document.querySelectorAll(".typing-table tbody tr")[0].querySelector(".typing-warning").focus()');
+      assert.equal(await evaluate('document.querySelector(".typing-tooltip").hidden'), false);
+      assert.match(await evaluate('document.querySelector(".typing-tooltip").textContent'), /Número: fila 1/);
+      assert.equal(await evaluate(`(() => {
+        const tooltip = document.querySelector('.typing-tooltip');
+        const rect = tooltip.getBoundingClientRect();
+        return tooltip.contains(document.elementFromPoint(rect.left + 5, rect.top + 5));
+      })()`), true);
+      assert.equal(await evaluate('!!document.querySelector(".typing-warning .codicon-circle-filled")'), true);
+      assert.equal(await evaluate('getComputedStyle(document.querySelector(".typing-warning")).color'), 'rgb(231, 166, 75)');
+      assert.equal(await evaluate('getComputedStyle(document.querySelector(".typing-sheet")).backgroundColor'),
+        await evaluate('getComputedStyle(document.querySelector(".typing-table select")).backgroundColor'));
+      assert.equal(await evaluate(`(() => {
+        const sheet = document.querySelector('.typing-sheet').getBoundingClientRect();
+        const importing = document.querySelector('[data-action="import-typing"]').getBoundingClientRect();
+        const exporting = document.querySelector('[data-action="export-typing"]').getBoundingClientRect();
+        return sheet.right < importing.left && importing.right <= exporting.left;
+      })()`), true);
+      assert.deepEqual(await evaluate('[...document.querySelectorAll(".typing-table tbody tr")[1].querySelectorAll("td")].slice(4).map(x => x.textContent)'), ['0', '1', '1']);
+      await evaluate('document.querySelectorAll(".typing-table tbody tr")[1].click()');
+      assert.match(await evaluate('document.querySelector(".typing-uses").textContent'), /Ventas.*Suma.*Ventas.*>=/);
+      assert.equal(await evaluate('window.api.applyColumnType(0, 1, "number", -1).then(() => false, () => true)'), true);
+      await evaluate(`(() => {
+        const select = document.querySelectorAll('.typing-table tbody tr')[1].querySelector('select');
+        select.value = 'number'; select.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await waitFor('document.querySelectorAll(".typing-table tbody tr")[1].textContent.includes("Número (explícito)")');
+      assert.equal(await evaluate(`window.api.getReportEntries(${staleReport.reportId}, 0, 0, 1).then(() => false, () => true)`), true);
+      assert.deepEqual(await evaluate('window.api.getRows(0, 0, 1)'), [['A', { type: 'number', value: '10' }]]);
+      await evaluate('document.querySelector(\'[data-action="export-typing"]\').click()');
+      await waitFor('document.querySelector(".typing-status").textContent === "Tipado exportado."');
+      const savedTypes = JSON.parse(fs.readFileSync(typingFile, 'utf8'));
+      assert.equal(savedTypes.format, 'macrohive-column-types');
+      assert.equal(savedTypes.sheets.length, 3);
+      assert.equal(savedTypes.sheets[0].columns[1].type, 'number');
+      await evaluate('document.querySelector(".typing-reset").click()');
+      await waitFor('!document.querySelector(".typing-reset")');
+      const invalid = structuredClone(savedTypes);
+      invalid.sheets[0].columns[0].name = 'Columna distinta';
+      fs.writeFileSync(typingFile, JSON.stringify(invalid));
+      await evaluate('document.querySelector(\'[data-action="import-typing"]\').click()');
+      await waitFor('!document.querySelector("#error").hidden');
+      assert.match(await evaluate('document.querySelector("#errorMsg").textContent'), /no coincide/);
+      assert.deepEqual(await evaluate('window.api.getRows(0, 0, 1)'), [['A', 10]]);
+      await evaluate('document.querySelector("#errorOk").click()');
+      savedTypes.sheets.reverse();
+      savedTypes.sheets.find((sheet) => sheet.name === 'Datos').columns.reverse();
+      fs.writeFileSync(typingFile, JSON.stringify(savedTypes));
+      await evaluate('document.querySelector(\'[data-action="import-typing"]\').click()');
+      await waitFor('document.querySelector(".typing-status").textContent === "Tipado importado."');
+      assert.deepEqual(await evaluate('window.api.getRows(0, 0, 1)'), [['A', { type: 'number', value: '10' }]]);
+      const incompatible = structuredClone(savedTypes);
+      const columns = incompatible.sheets.find((sheet) => sheet.name === 'Datos').columns;
+      columns.find((column) => column.name === 'Importe').type = null;
+      incompatible.sheets.find((sheet) => sheet.name === 'Otra').columns.find((column) => column.name === 'Estado').type = 'boolean';
+      fs.writeFileSync(typingFile, JSON.stringify(incompatible));
+      await evaluate('document.querySelector(\'[data-action="import-typing"]\').click()');
+      await waitFor('!document.querySelector("#error").hidden');
+      assert.match(await evaluate('document.querySelector("#errorMsg").textContent'), /Tipado incompatible/);
+      assert.deepEqual(await evaluate('window.api.getRows(0, 0, 1)'), [['A', { type: 'number', value: '10' }]]);
+      await evaluate('document.querySelector("#errorOk").click()');
+      assert.equal(await evaluate('(async () => (await window.api.openProject()).sheets[0].columnTypes[1])()'), 'number');
+      assert.deepEqual(await evaluate('window.api.getRows(0, 0, 1)'), [['A', { type: 'number', value: '10' }]]);
+      await evaluate('document.querySelector(\'[data-section="reports"]\').click()');
+      await waitFor('document.querySelectorAll(".report-rows .row").length === 1');
+      assert.deepEqual(await evaluate('[...document.querySelector(".report-rows .row").children].map((cell) => cell.textContent)'), ['A', '2', '30']);
+      await evaluate('document.querySelector(\'[data-section="typing"]\').click()');
+      await waitFor('!!document.querySelector(".typing-reset")');
+      await evaluate('document.querySelector(".typing-reset").click()');
+      await waitFor('!document.querySelector(".typing-reset")');
+      assert.deepEqual(await evaluate('window.api.getRows(0, 0, 1)'), [['A', 10]]);
       await evaluate('document.querySelector(\'[data-section="reports"]\').click()');
       await waitFor('!!document.querySelector(".report-sheet")');
       assert.equal(await evaluate('document.querySelector(\'[data-view="summary"]\').getAttribute("aria-pressed")'), 'true');
@@ -155,12 +244,22 @@ app.on('browser-window-created', (_event, win) => {
       await evaluate('document.querySelector(\'.report-head [data-sort-column="2"]\').click()');
       await waitFor('document.querySelector(".report-rows .row")?.firstElementChild.textContent === "A"');
       assert.equal(await evaluate('document.querySelector(\'.report-head [data-sort-column="2"]\').parentElement.getAttribute("aria-sort")'), 'none');
+      await evaluate(`(() => {
+        document.querySelector('[data-section="logic"]').click();
+        document.querySelector('[data-action="copy"]').click();
+        document.querySelector('[data-section="typing"]').click();
+      })()`);
+      await waitFor('document.querySelectorAll(".typing-table tbody tr").length === 2');
+      assert.deepEqual(await evaluate('[...document.querySelectorAll(".typing-table tbody tr")[1].querySelectorAll("td")].slice(4).map(x => x.textContent)'), ['0', '2', '2']);
+      await evaluate('document.querySelectorAll(".typing-table tbody tr")[1].click()');
+      assert.match(await evaluate('document.querySelector(".typing-uses").textContent'), /Ventas \(copia\)/);
     } catch (error) {
       console.error(error);
       result = 1;
     } finally {
       if (fs.existsSync(excelFile)) fs.unlinkSync(excelFile);
       if (fs.existsSync(logicFile)) fs.unlinkSync(logicFile);
+      if (fs.existsSync(typingFile)) fs.unlinkSync(typingFile);
       try { fs.rmSync(directory, { recursive: true, force: true }); } catch { /* el worker puede conservar el archivo abierto */ }
       app.exit(result);
     }

@@ -59,7 +59,7 @@ app.whenReady().then(async () => {
     for (const [section, title] of [['source', 'Origen de datos'], ['typing', 'Tipado de datos'], ['settings', 'Configuración']]) {
       await evaluate(`document.querySelector('[data-section="${section}"]').click()`);
       assert.equal(await evaluate('document.querySelector("#section h1").textContent'), title);
-      if (section !== 'source') assert.equal(await evaluate('document.querySelector("#section p")'), null);
+      if (section === 'settings') assert.equal(await evaluate('document.querySelector("#section p")'), null);
     }
     await evaluate('document.querySelector(\'[data-section="source"]\').click()');
     assert.equal(await evaluate('!!document.querySelector("#pick") && !document.querySelector("#apiForm")'), true);
