@@ -1,6 +1,7 @@
 // Proceso hijo (utilityProcess): parsea y mantiene los datos fuera del hilo de UI.
 const { parseExcel, ExcelValidationError } = require('./excel-parser');
 const ReportEngine = require('./report-engine');
+const ReportExport = require('./report-export');
 const { sortRows } = require('./sort');
 const Db = require('./db');
 const { fetchApiSheet, testApi, ApiSourceError } = require('./api-source');
@@ -137,6 +138,11 @@ process.parentPort.on('message', async ({ data: msg }) => {
       const sheets = currentReport(msg.reportId);
       const visibleCount = ReportEngine.toggle(sheets[msg.sheet], msg.groupId);
       process.parentPort.postMessage({ id: msg.id, type: 'report-toggle', visibleCount });
+    } else if (msg.type === 'report-export') {
+      currentReport(msg.reportId);
+      const { reports, sheets } = ReportExport.prepareLogics(data, msg.selections);
+      await ReportExport.exportReport(reports, sheets, msg.filePath, () => currentReport(msg.reportId));
+      process.parentPort.postMessage({ id: msg.id, type: 'report-export' });
     }
   } catch (err) {
     process.parentPort.postMessage({

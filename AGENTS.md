@@ -52,6 +52,7 @@ virtualizada.
 | [`src/worker/report-engine.js`](src/worker/report-engine.js) | Evaluación de filtros, agrupaciones, medidas y consulta acotada de resultados. |
 | [`src/worker/sort.js`](src/worker/sort.js) | Comparación estable de filas por tipo, con vacíos al final. |
 | [`src/worker/excel-parser.js`](src/worker/excel-parser.js) | Lectura con ExcelJS, validación y conversión de celdas. |
+| [`src/worker/report-export.js`](src/worker/report-export.js) | Exportación streaming del reporte vigente a Excel y validación de sus límites. |
 | [`src/worker/db.js`](src/worker/db.js) | SQLite (`better-sqlite3`): guarda y recupera origen, filas originales y tipos explícitos en `column_types`. |
 | [`src/worker/typing.js`](src/worker/typing.js) | Perfilado y conversión estricta y reversible de columnas; los decimales tipados usan `big.js`. |
 | [`src/worker/typing-document.js`](src/worker/typing-document.js) | Formato JSON de tipado y validación de hojas, columnas y compatibilidad antes de importar. |
@@ -338,7 +339,23 @@ visualiza una hoja a la vez en una cuadrícula que ocupa el espacio disponible,
 sin un segundo desplazamiento vertical en el contenedor. Cambiar de
 sección descarta las respuestas tardías; volver recalcula. Cargar otro origen
 invalida el resultado y sigue el flujo de reemplazo de lógicas descrito arriba.
-Exportar reportes queda pendiente; exportar lógicas sigue estando disponible.
+El botón Exportar abre un modal con una opción por lógica: Excluir, Resumen,
+Detalle o Ambos. Muestra el grupo y el número de hojas de origen referenciadas;
+las lógicas sin referencias no se pueden seleccionar. Comienza sin selección
+y admite de una a diez hojas de Excel, contando cada modalidad por hoja de
+origen y Ambos como dos. El diálogo nativo elige carpeta y archivo. El worker
+calcula por separado las lógicas seleccionadas y valida todas antes de guardar;
+el resultado de cada hoja de origen se exporta por separado. Resumen respeta
+el orden aplicado a la lógica visible y usa el orden original en las demás.
+Detalle incluye solo las columnas originales y las filas filtradas en el orden
+del origen, sin grupos, medidas ni total, y sin cambiar la expansión. Los
+nombres de las hojas identifican la lógica y el origen cuando el espacio lo
+permite. El worker genera
+el libro por streaming en un temporal y lo publica tras comprobar la vigencia;
+los errores no deben reemplazar el destino. Los nombres se ajustan a las reglas
+de Excel, y se rechazan resultados que excedan sus límites de filas, columnas
+o longitud de celda. Fechas tipadas se guardan como texto DD/MM/AAAA; números
+tipados se guardan como números de Excel y pueden perder precisión.
 
 ### Contratos entre componentes
 
@@ -362,6 +379,7 @@ Exportar reportes queda pendiente; exportar lógicas sigue estando disponible.
 | `getReportEntries(reportId, sheet, start, count)` / `report:entries` | Devuelve hasta 200 grupos o filas visibles de una hoja; rechaza reportes obsoletos. |
 | `getReportSummary(reportId, sheet, start, count, sort)` / `report:summary` | Devuelve hasta 200 combinaciones de valores agrupados y sus medidas, con orden opcional `{ column, direction }`; rechaza reportes obsoletos. |
 | `toggleReportGroup(reportId, sheet, groupId)` / `report:toggle` | Expande o contrae un grupo y devuelve el nuevo número de entradas visibles. |
+| `exportReport(reportId, selections)` / `report:export` | Solicita destino `.xlsx` y exporta selecciones `{ logic, mode, sorts }`; devuelve `true` si guardó o `false` si se canceló. `mode` es `summary`, `detail` o `both`; `sorts` contiene `{ sheet, sort }` por índice de hoja para el resumen. Rechaza reportes obsoletos y selecciones inválidas. |
 | `importLogics()` / `logic:import` | Diálogo nativo y lectura UTF-8 de JSON; devuelve texto o `null` si se cancela. |
 | `exportLogics(text)` / `logic:export` | Diálogo nativo y escritura UTF-8; devuelve `true` si guardó o `false` si se canceló. |
 | `confirmLogicReplacement()` / `logic:confirm-replace` | Devuelve `save`, `discard` o `cancel` antes de reemplazar un origen con lógicas. |
@@ -369,10 +387,10 @@ Exportar reportes queda pendiente; exportar lógicas sigue estando disponible.
 Entre `main.js` y `worker.js`, las solicitudes `project-open`, `load`,
 `load-api`, `test-api`, `rows`, `typing-profile`, `typing-apply`,
 `typing-import`, `typing-export`, `report`, `report-entries`, `report-summary` y
-`report-toggle` llevan un `id`. El worker responde con el mismo `id` y un tipo
+`report-toggle` y `report-export` llevan un `id`. El worker responde con el mismo `id` y un tipo
 `progress`, `loaded`, `tested`, `rows`, `report`, `report-entries`,
 `report-summary`, `report-toggle`, `typing-profile`, `typing-applied`,
-`typing-export` o `error`. Los errores incluyen `message` y
+`typing-export`, `report-export` o `error`. Los errores incluyen `message` y
 la marca `validation`; si el proceso auxiliar termina, el principal rechaza
 las solicitudes pendientes. El parser Excel devuelve
 `{ sheets: [{ name, headers, rows }] }`; el origen API devuelve una hoja con la

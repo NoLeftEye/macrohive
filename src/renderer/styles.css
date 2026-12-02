@@ -135,6 +135,14 @@ body { display: flex; flex-direction: column; }
 .report-toolbar button.active { background: var(--accent); color: var(--accent-text); }
 .report-sheet-select { min-width: 0; max-width: 240px; height: 28px; padding: 3px 7px; color: var(--fg);
   background: #3c3c3c; border: 1px solid #555; border-radius: 2px; font: inherit; }
+.report-export-button { margin-left: auto; }
+.report-export-status:empty { display: none; }
+.report-export-status { margin: 6px 0; color: var(--muted); }
+.report-export-dialog { width: min(620px, calc(100vw - 32px)); overflow: auto; }
+.report-export-table { width: 100%; border-collapse: collapse; }
+.report-export-table th, .report-export-table td { padding: 6px; border-bottom: 1px solid var(--border); text-align: left; }
+.report-export-table th { overflow-wrap: anywhere; }
+.report-export-table select { color: var(--fg); background: #3c3c3c; border: 1px solid #555; padding: 4px; font: inherit; }
 .report-message { margin: 16px 0; }
 .report-error { color: #f48771; }
 .report-error:empty { display: none; }

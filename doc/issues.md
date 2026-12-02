@@ -70,6 +70,34 @@ del lector ni una garantía para archivos reales**.
 - Confirmar la causa antes de modificar el parser o las dependencias, y agregar
   pruebas de regresión que no dependan del orden favorable de las entradas.
 
+## Comprobación de fuente de iconos en la prueba de interfaz
+
+**Estado:** pendiente de investigar y corregir.
+
+En Windows, durante `npm test` y al ejecutar la prueba aisladamente, la prueba
+`desmonta y restaura secciones durante cargas y renderizados` de
+[`ui.test.js`](../test/ui.test.js) falló en
+[`ui-runner.cjs`](../test/fixtures/ui-runner.cjs), antes de las comprobaciones
+de navegación. Después de esperar `document.fonts.ready`,
+`document.fonts.check("16px codicon")` devolvió `false` en lugar de `true`.
+
+El archivo local `node_modules/@vscode/codicons/dist/codicon.ttf` estaba
+presente y la fuente se declara en la hoja de estilos de Codicons cargada por
+[`index.html`](../src/renderer/index.html). No se confirmó la causa ni si se
+trata de un problema de carga, del entorno Electron o de la prueba; tampoco se
+ha confirmado que los iconos fallen visualmente en la aplicación.
+
+Para reproducir:
+
+```sh
+node --test --test-name-pattern="desmonta y restaura" test\ui.test.js
+```
+
+Investigar la carga real de la fuente y el comportamiento de la comprobación
+antes de cambiar la aplicación o la prueba. Este fallo impide alcanzar las
+aserciones posteriores, incluida la expectativa de inicio descrita abajo.
+La prueba Electron de generación y exportación de reportes pasó por separado.
+
 ## Expectativa de inicio en la prueba de interfaz
 
 **Estado:** pendiente de corregir la prueba o investigar si debe cambiar el

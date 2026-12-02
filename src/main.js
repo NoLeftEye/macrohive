@@ -175,6 +175,17 @@ ipcMain.handle('report:toggle', async (_event, { reportId, sheet, groupId }) => 
   return res.visibleCount;
 });
 
+ipcMain.handle('report:export', async (_event, { reportId, selections }) => {
+  const result = await dialog.showSaveDialog(win, {
+    defaultPath: 'reporte.xlsx',
+    filters: [{ name: 'Libro de Excel', extensions: ['xlsx'] }],
+  });
+  if (result.canceled || !result.filePath) return false;
+  const filePath = path.extname(result.filePath) ? result.filePath : `${result.filePath}.xlsx`;
+  await request({ type: 'report-export', reportId, selections, filePath });
+  return true;
+});
+
 const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 async function readJsonDocument(label, filterName) {
   const result = await dialog.showOpenDialog(win, {

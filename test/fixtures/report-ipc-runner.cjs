@@ -12,6 +12,9 @@ process.env.MACROHIVE_PROJECT_DIR = path.join(directory, 'TEMP');
 const excelFile = path.join(directory, 'datos.xlsx');
 const logicFile = path.join(directory, 'logicas.json');
 const typingFile = path.join(directory, 'tipado.json');
+const reportFile = path.join(directory, 'reporte.xlsx');
+let cancelSave = false;
+let reportSavePath = reportFile;
 const logic = {
   name: 'Ventas', groups: [{ sheet: 'Datos', column: 'Categoría' }],
   measures: [
@@ -29,7 +32,9 @@ dialog.showOpenDialog = async (_window, options) => ({
   filePaths: [options.filters[0].extensions.includes('xlsx') ? excelFile :
     options.filters[0].name === 'Tipado de datos' ? typingFile : logicFile],
 });
-dialog.showSaveDialog = async () => ({ canceled: false, filePath: typingFile });
+dialog.showSaveDialog = async (_window, options) => cancelSave
+  ? { canceled: true }
+  : { canceled: false, filePath: options.filters[0].extensions.includes('xlsx') ? reportSavePath : typingFile };
 
 app.on('browser-window-created', (_event, win) => {
   win.hide();
@@ -51,6 +56,7 @@ app.on('browser-window-created', (_event, win) => {
       other.addRows([['Estado', 'Vacía'], ['sí'], ['no']]);
       const many = workbook.addWorksheet('Escala');
       many.addRows([['Valor'], ...Array.from({ length: 250 }, (_, i) => [249 - i])]);
+      for (let i = 1; i <= 4; i++) workbook.addWorksheet(`Extra ${i}`).addRows([['Valor'], [i]]);
       const source = await JSZip.loadAsync(await workbook.xlsx.writeBuffer());
       const archive = new JSZip();
       const first = ['xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/sharedStrings.xml'];
@@ -76,7 +82,8 @@ app.on('browser-window-created', (_event, win) => {
       assert.equal(await evaluate('document.querySelector("#fileName").textContent'), 'datos.xlsx');
       assert.equal(app.getName(), 'Macrohive');
       assert.equal(win.getTitle(), 'Macrohive');
-      assert.deepEqual(await evaluate('[...document.querySelectorAll("#tabs .tab")].map((tab) => tab.textContent)'), ['Datos', 'Otra', 'Escala']);
+      assert.deepEqual(await evaluate('[...document.querySelectorAll("#tabs .tab")].map((tab) => tab.textContent)'),
+        ['Datos', 'Otra', 'Escala', 'Extra 1', 'Extra 2', 'Extra 3', 'Extra 4']);
       const staleReport = await evaluate(`window.api.createReport(${JSON.stringify(logic)})`);
       await evaluate('document.querySelector(\'[data-section="typing"]\').click()');
       await waitFor('document.querySelectorAll(".typing-table tbody tr").length === 2');
@@ -125,7 +132,7 @@ app.on('browser-window-created', (_event, win) => {
       await waitFor('document.querySelector(".typing-status").textContent === "Tipado exportado."');
       const savedTypes = JSON.parse(fs.readFileSync(typingFile, 'utf8'));
       assert.equal(savedTypes.format, 'macrohive-column-types');
-      assert.equal(savedTypes.sheets.length, 3);
+      assert.equal(savedTypes.sheets.length, 7);
       assert.equal(savedTypes.sheets[0].columns[1].type, 'number');
       await evaluate('document.querySelector(".typing-reset").click()');
       await waitFor('!document.querySelector(".typing-reset")');
@@ -241,6 +248,50 @@ app.on('browser-window-created', (_event, win) => {
       await evaluate('document.querySelector(\'[data-view="summary"]\').click()');
       await waitFor('document.querySelector(".report-rows .row")?.firstElementChild.textContent === "A"');
       assert.equal(await evaluate('document.querySelector(\'.report-head [data-sort-column="2"]\').parentElement.getAttribute("aria-sort")'), 'descending');
+      await evaluate('document.querySelector(\'[data-action="export-report"]\').click()');
+      assert.equal(await evaluate('document.querySelector(".report-export-dialog button[type=submit]").disabled'), true);
+      assert.deepEqual(await evaluate('[...document.querySelectorAll(".report-export-choice")].map(x => x.value)'), ['exclude']);
+      assert.deepEqual(await evaluate('[...document.querySelectorAll(".report-export-table tbody tr:first-child > *")].slice(0, 3).map(x => x.textContent)'),
+        ['Ventas', 'Sin grupo', '2']);
+      await evaluate(`(() => {
+        const choices = document.querySelectorAll('.report-export-choice');
+        choices[0].value = 'both';
+        choices[0].dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      assert.match(await evaluate('document.querySelector(".report-export-count").textContent'), /4 de 10/);
+      cancelSave = true;
+      await evaluate('document.querySelector(".report-export-dialog button[type=submit]").click()');
+      await waitFor('document.querySelector(".report-export-status").textContent === "Exportación cancelada."');
+      assert.equal(fs.existsSync(reportFile), false);
+      cancelSave = false;
+      await evaluate(`(() => {
+        document.querySelector('[data-action="export-report"]').click();
+        const choices = document.querySelectorAll('.report-export-choice');
+        choices[0].value = 'both';
+        choices[0].dispatchEvent(new Event('change', { bubbles: true }));
+        document.querySelector('.report-export-dialog button[type=submit]').click();
+      })()`);
+      await waitFor('document.querySelector(".report-export-status").textContent === "Reporte exportado."');
+      const exported = new ExcelJS.Workbook();
+      await exported.xlsx.readFile(reportFile);
+      assert.deepEqual(exported.worksheets.map((sheet) => sheet.name),
+        ['Ventas - Datos - Resumen', 'Ventas - Datos - Detalle', 'Ventas - Otra - Resumen', 'Ventas - Otra - Detalle']);
+      assert.deepEqual(exported.worksheets[0].getColumn(1).values.slice(2), ['A', 'B']);
+      assert.deepEqual(exported.worksheets[1].getSheetValues().slice(1).map((row) => row.slice(1)),
+        [['Categoría', 'Importe'], ['A', 10], ['A', 20], ['B', 5]]);
+      assert.match(exported.worksheets[2].getCell('A1').value, /no tiene agrupaciones ni medidas/);
+      reportSavePath = path.join(directory, 'no-existe', 'reporte.xlsx');
+      await evaluate(`(() => {
+        document.querySelector('[data-action="export-report"]').click();
+        const choice = document.querySelector('.report-export-choice');
+        choice.value = 'summary'; choice.dispatchEvent(new Event('change', { bubbles: true }));
+        document.querySelector('.report-export-dialog button[type=submit]').click();
+      })()`);
+      await waitFor('!!document.querySelector(".report-export-dialog [role=alert]").textContent');
+      assert.equal(await evaluate('document.querySelector(".report-export-dialog").open'), true);
+      await evaluate('document.querySelector(".report-export-dialog button[type=button]").click()');
+      reportSavePath = reportFile;
+      assert.equal(await evaluate(`window.api.exportReport(${staleReport.reportId}, [{sheet: 0, mode: 'summary'}]).then(() => false, () => true)`), true);
       await evaluate('document.querySelector(\'.report-head [data-sort-column="2"]\').click()');
       await waitFor('document.querySelector(".report-rows .row")?.firstElementChild.textContent === "A"');
       assert.equal(await evaluate('document.querySelector(\'.report-head [data-sort-column="2"]\').parentElement.getAttribute("aria-sort")'), 'none');
@@ -253,6 +304,63 @@ app.on('browser-window-created', (_event, win) => {
       assert.deepEqual(await evaluate('[...document.querySelectorAll(".typing-table tbody tr")[1].querySelectorAll("td")].slice(4).map(x => x.textContent)'), ['0', '2', '2']);
       await evaluate('document.querySelectorAll(".typing-table tbody tr")[1].click()');
       assert.match(await evaluate('document.querySelector(".typing-uses").textContent'), /Ventas \(copia\)/);
+      await evaluate(`(() => {
+        const host = document.createElement('div');
+        host.id = 'export-limit-test';
+        document.body.append(host);
+        const first = { name: 'Primera', id: 'a', folderId: 'f', order: 0,
+          groups: [{ sheet: 'Datos', column: 'Categoría' }],
+          measures: [{ sheet: 'Datos', operation: 'sum', column: 'Importe' }],
+          conditions: [
+            { sheet: 'Datos', column: 'Importe', operator: '>=', value: '20', join: 'AND' },
+            { sheet: 'Otra', column: 'Estado', operator: '=', value: 'sí', join: 'AND' }
+          ] };
+        const second = { name: 'Segunda', id: 'b', folderId: null, order: 1, groups: [], measures: [],
+          conditions: [{ sheet: 'Datos', column: 'Importe', operator: '=', value: '10', join: 'AND' }] };
+        const third = { name: 'Límite', id: 'c', folderId: null, order: 2, groups: [], conditions: [], measures:
+          ['Datos', 'Otra', 'Escala', 'Extra 1', 'Extra 2', 'Extra 3'].map((sheet) =>
+            ({ sheet, operation: 'count', column: '' })) };
+        window.disposeExportLimitTest = mountReports(host, {
+          logics: [first, second, third], folders: [{ id: 'f', name: 'Fiscal', order: 0 }],
+          selectedReportName: first.name, sheets: [{}]
+        });
+      })()`);
+      await waitFor('!!document.querySelector("#export-limit-test [data-action=export-report]")');
+      await evaluate(`(() => {
+        document.querySelector('#export-limit-test [data-action="export-report"]').click();
+        const choices = document.querySelectorAll('#export-limit-test .report-export-choice');
+        choices[0].value = 'both'; choices[1].value = 'detail';
+        choices[1].dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      assert.deepEqual(await evaluate('[...document.querySelectorAll("#export-limit-test .report-export-table tbody tr")].map(row => [...row.children].slice(0, 3).map(x => x.textContent))'),
+        [['Primera', 'Fiscal', '2'], ['Segunda', 'Sin grupo', '1'], ['Límite', 'Sin grupo', '6']]);
+      assert.match(await evaluate('document.querySelector("#export-limit-test .report-export-count").textContent'), /5 de 10/);
+      await evaluate('document.querySelector("#export-limit-test .report-export-dialog button[type=submit]").click()');
+      await waitFor('document.querySelector("#export-limit-test .report-export-status").textContent === "Reporte exportado."');
+      const multiple = new ExcelJS.Workbook();
+      await multiple.xlsx.readFile(reportFile);
+      assert.deepEqual(multiple.worksheets.map((sheet) => sheet.name),
+        ['Primera - Datos - Resumen', 'Primera - Datos - Detalle', 'Primera - Otra - Resumen',
+          'Primera - Otra - Detalle', 'Segunda - Datos - Detalle']);
+      assert.deepEqual(multiple.worksheets[1].getSheetValues().slice(1).map((row) => row.slice(1)),
+        [['Categoría', 'Importe'], ['A', 20]]);
+      assert.deepEqual(multiple.worksheets[4].getSheetValues().slice(1).map((row) => row.slice(1)),
+        [['Categoría', 'Importe'], ['A', 10]]);
+      await evaluate(`(() => {
+        document.querySelector('#export-limit-test [data-action="export-report"]').click();
+        const choices = document.querySelectorAll('#export-limit-test .report-export-choice');
+        choices[0].value = 'both'; choices[2].value = 'summary';
+        choices[2].dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      assert.match(await evaluate('document.querySelector("#export-limit-test .report-export-count").textContent'), /10 de 10/);
+      assert.equal(await evaluate('document.querySelector("#export-limit-test .report-export-dialog button[type=submit]").disabled'), false);
+      await evaluate(`(() => {
+        const choice = document.querySelectorAll('#export-limit-test .report-export-choice')[1];
+        choice.value = 'summary'; choice.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      assert.equal(await evaluate('document.querySelector("#export-limit-test .report-export-dialog button[type=submit]").disabled'), true);
+      assert.match(await evaluate('document.querySelector("#export-limit-test .report-export-dialog [role=alert]").textContent'), /10 hojas/);
+      await evaluate('window.disposeExportLimitTest(); document.querySelector("#export-limit-test").remove()');
     } catch (error) {
       console.error(error);
       result = 1;

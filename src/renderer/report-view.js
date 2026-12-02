@@ -312,6 +312,9 @@ function mountReports(section, state) {
       const detailButton = node('button', 'secondary', 'Detalle');
       detailButton.type = 'button';
       detailButton.dataset.view = 'detail';
+      const exportButton = node('button', 'secondary report-export-button', 'Exportar');
+      exportButton.type = 'button';
+      exportButton.dataset.action = 'export-report';
       for (const [button, icon, label] of [[summaryButton, 'table', 'Resumen'], [detailButton, 'list-tree', 'Detalle']]) {
         const glyph = node('span', `codicon codicon-${icon}`);
         glyph.setAttribute('aria-hidden', 'true');
@@ -326,8 +329,119 @@ function mountReports(section, state) {
         sheets.append(option);
       });
       sheets.hidden = result.sheets.length < 2;
-      toolbar.append(summaryButton, detailButton, sheets);
+      toolbar.append(summaryButton, detailButton, sheets, exportButton);
       content.append(toolbar);
+      const exportStatus = node('p', 'report-export-status');
+      exportStatus.setAttribute('role', 'status');
+      content.append(exportStatus);
+      const exportDialog = node('dialog', 'logic-dialog report-export-dialog');
+      exportDialog.setAttribute('aria-labelledby', 'report-export-title');
+      content.append(exportDialog);
+      function openExport() {
+        exportStatus.textContent = '';
+        const form = node('form', 'logic-dialog-form');
+        const title = node('h2', '', 'Exportar reporte a Excel');
+        title.id = 'report-export-title';
+        const table = node('table', 'report-export-table');
+        const header = node('tr');
+        for (const text of ['Lógica', 'Grupo', 'Hojas referenciadas', 'Exportar']) {
+          const cell = node('th', '', text);
+          cell.scope = 'col';
+          header.append(cell);
+        }
+        const thead = node('thead');
+        thead.append(header);
+        const tbody = node('tbody');
+        const logics = LogicModel.siblings(state, null).flatMap((item) =>
+          state.folders.includes(item) ? LogicModel.siblings(state, item.id) : [item]);
+        const sourceCounts = logics.map((item) =>
+          new Set([...item.groups, ...item.measures, ...item.conditions].map((reference) => reference.sheet)).size);
+        logics.forEach((item, index) => {
+          const row = node('tr');
+          const name = node('th', '', item.name);
+          name.scope = 'row';
+          const folder = state.folders.find((candidate) => candidate.id === item.folderId);
+          const group = node('td', '', folder ? folder.name : 'Sin grupo');
+          const sourceCount = node('td', '', sourceCounts[index] ? String(sourceCounts[index]) : 'Sin referencias');
+          const choice = node('select', 'report-export-choice');
+          choice.setAttribute('aria-label', `Exportar ${item.name}`);
+          choice.dataset.logic = index;
+          choice.disabled = sourceCounts[index] === 0;
+          for (const [value, label] of [['exclude', 'Excluir'], ['summary', 'Resumen'],
+            ['detail', 'Detalle'], ['both', 'Ambos']]) {
+            const option = node('option', '', label);
+            option.value = value;
+            choice.append(option);
+          }
+          const cell = node('td');
+          cell.append(choice);
+          row.append(name, group, sourceCount, cell);
+          tbody.append(row);
+        });
+        table.append(thead, tbody);
+        const count = node('p', 'hint report-export-count');
+        count.setAttribute('aria-live', 'polite');
+        const error = node('p', 'report-error');
+        error.setAttribute('role', 'alert');
+        const actions = node('div', 'logic-dialog-actions');
+        const cancel = node('button', 'secondary', 'Cancelar');
+        cancel.type = 'button';
+        const save = node('button', '', 'Exportar');
+        save.type = 'submit';
+        actions.append(cancel, save);
+        form.append(title, table, count, error, actions);
+        exportDialog.replaceChildren(form);
+        const choices = [...tbody.querySelectorAll('select')];
+        const dialogController = new AbortController();
+        let busy = false;
+        const updateCount = () => {
+          const total = choices.reduce((sum, choice) => sum + sourceCounts[Number(choice.dataset.logic)] *
+            (choice.value === 'both' ? 2 : choice.value === 'exclude' ? 0 : 1), 0);
+          count.textContent = `${total} de 10 hojas seleccionadas.`;
+          error.textContent = total > 10 ? 'Solo se pueden exportar hasta 10 hojas de Excel.' : '';
+          save.disabled = busy || total === 0 || total > 10;
+        };
+        form.addEventListener('change', updateCount);
+        cancel.addEventListener('click', () => exportDialog.close());
+        exportDialog.addEventListener('cancel', (event) => {
+          if (busy) event.preventDefault();
+        }, { signal: dialogController.signal });
+        exportDialog.addEventListener('close', () => {
+          dialogController.abort();
+          if (exportButton.isConnected) exportButton.focus();
+        }, { once: true });
+        form.addEventListener('submit', async (event) => {
+          event.preventDefault();
+          if (save.disabled) return;
+          const selections = choices.filter((choice) => choice.value !== 'exclude').map((choice) => ({
+            logic: logics[Number(choice.dataset.logic)], mode: choice.value,
+            sorts: choice.value !== 'detail' && logics[Number(choice.dataset.logic)] === logic
+              ? [...summarySorts].filter(([, sort]) => sort).map(([sheet, sort]) => ({ sheet, sort })) : [],
+          }));
+          busy = true;
+          choices.forEach((choice) => { choice.disabled = true; });
+          cancel.disabled = true;
+          updateCount();
+          count.textContent = 'Exportando reporte…';
+          try {
+            const saved = await window.api.exportReport(result.reportId, selections);
+            if (!mounted || current !== generation) return;
+            exportDialog.close();
+            exportStatus.textContent = saved ? 'Reporte exportado.' : 'Exportación cancelada.';
+          } catch (exportError) {
+            if (!mounted || current !== generation) return;
+            busy = false;
+            choices.forEach((choice) => { choice.disabled = sourceCounts[Number(choice.dataset.logic)] === 0; });
+            cancel.disabled = false;
+            updateCount();
+            error.textContent = exportError.message;
+          }
+        });
+        updateCount();
+        exportDialog.showModal();
+        choices.find((choice) => !choice.disabled)?.focus();
+      }
+      exportButton.addEventListener('click', openExport, { signal: resultSignal });
       const renderSheet = () => {
         while (cleanups.length) cleanups.pop()();
         summaryButton.setAttribute('aria-pressed', String(mode === 'summary'));

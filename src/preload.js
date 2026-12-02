@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.invoke('report:summary', { reportId, sheet, start, count, sort }),
   toggleReportGroup: (reportId, sheet, groupId) =>
     ipcRenderer.invoke('report:toggle', { reportId, sheet, groupId }),
+  exportReport: (reportId, selections) => ipcRenderer.invoke('report:export', { reportId, selections }),
   onProgress: (cb) => ipcRenderer.on('excel:progress', (_e, p) => cb(p)),
   importLogics: () => ipcRenderer.invoke('logic:import'),
   exportLogics: (text) => ipcRenderer.invoke('logic:export', text),
