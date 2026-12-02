@@ -1,5 +1,5 @@
 module.exports = {
-  packagerConfig: { asar: true, name: 'Macrohive' },
+  packagerConfig: { asar: { unpack: '**/*.node' }, name: 'Macrohive' },
   makers: [
     { name: '@electron-forge/maker-squirrel', config: {} },
     { name: '@electron-forge/maker-zip', platforms: ['darwin', 'linux'] },

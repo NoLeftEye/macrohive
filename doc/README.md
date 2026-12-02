@@ -26,6 +26,10 @@ hojas y muestra sus filas en una cuadrícula virtualizada.
 | [`src/worker/report-engine.js`](../src/worker/report-engine.js) | Evaluación de filtros, agrupaciones, medidas y consulta acotada de resultados. |
 | [`src/worker/sort.js`](../src/worker/sort.js) | Comparación estable de filas por tipo, con vacíos al final. |
 | [`src/worker/excel-parser.js`](../src/worker/excel-parser.js) | Lectura con ExcelJS, validación y conversión de celdas. |
+| [`src/worker/db.js`](../src/worker/db.js) | SQLite (`better-sqlite3`): abre `TEMP/proyecto` y guarda/carga origen, hojas (`column_types` reservado para tipado) y filas JSON. |
+| [`src/worker/api-source.js`](../src/worker/api-source.js) | Origen API: valida configuración, hace la petición (URL, método, Authorization, body opcional), prueba y convierte un arreglo JSON en una hoja. |
+| [`src/renderer/source-view.js`](../src/renderer/source-view.js) | Vista Origen de datos: selector de tipo y formulario exclusivo Excel o API. |
+| [`test/source.test.js`](../test/source.test.js) | Pruebas de persistencia SQLite y del origen API. |
 | [`test/parser.test.js`](../test/parser.test.js) | Pruebas del parser con archivos Excel generados durante las pruebas. |
 | [`test/logic-model.test.js`](../test/logic-model.test.js) | Pruebas del formato lógico y compatibilidad de referencias. |
 | [`test/report-engine.test.js`](../test/report-engine.test.js) | Pruebas del cálculo y navegación de resultados de reportes. |

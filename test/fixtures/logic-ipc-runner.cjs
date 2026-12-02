@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mci-logic-test-'));
+process.env.MACROHIVE_PROJECT_DIR = path.join(directory, 'TEMP');
 const file = path.join(directory, 'logicas.json');
 dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
 dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
@@ -56,7 +57,7 @@ app.on('browser-window-created', (_event, win) => {
       result = 1;
     } finally {
       if (fs.existsSync(file)) fs.unlinkSync(file);
-      fs.rmdirSync(directory);
+      try { fs.rmSync(directory, { recursive: true, force: true }); } catch { /* el worker puede conservar el archivo abierto */ }
       app.exit(result);
     }
   });

@@ -6,7 +6,7 @@ const BUFFER = 20;
 const MAX_H = 30_000_000;
 const CHUNK = 200;
 
-const state = { sheets: [], current: 0, dataSorts: [], fileName: '', status: '', loading: false, logics: [], folders: [], selectedLogic: -1, selectedReportName: null };
+const state = { sheets: [], current: 0, dataSorts: [], fileName: '', source: null, sourceType: 'excel', apiForm: { url: '', method: 'GET', auth: '', bodyEnabled: false, body: '' }, status: '', loading: false, logics: [], folders: [], selectedLogic: -1, selectedReportName: null };
 let activeSection = '';
 let disposeSection = () => {};
 let opening = false;
@@ -23,37 +23,43 @@ function updateStatus() {
   if (status) status.textContent = state.status;
 }
 
-async function openPath(filePath) {
-  if (state.loading || opening) return;
-  if (!/\.xlsx$/i.test(filePath)) {
-    showError('Solo se admiten archivos .xlsx.');
-    return;
-  }
+function sourceLabel(source) {
+  if (!source) return '';
+  return source.type === 'api' ? source.config.url : source.config.fileName || 'Excel';
+}
+
+function applyLoaded(res) {
+  state.sheets = res.sheets;
+  state.fileName = sourceLabel(res.source);
+  state.source = res.source || null;
+}
+
+async function loadFrom(loader) {
+  if (state.loading || opening) return false;
   opening = true;
+  let loaded = false;
   try {
     if (state.fileName && (state.logics.length || state.folders.length)) {
       const choice = await window.api.confirmLogicReplacement();
-      if (choice === 'cancel') return;
-      if (choice === 'save' && !await exportLogics(state.logics, 'document')) return;
-      if (choice !== 'save' && choice !== 'discard') throw new Error('No se pudo confirmar el cambio de Excel.');
+      if (choice === 'cancel') return false;
+      if (choice === 'save' && !await exportLogics(state.logics, 'document')) return false;
+      if (choice !== 'save' && choice !== 'discard') throw new Error('No se pudo confirmar el cambio de origen.');
       state.logics = [];
       state.folders = [];
       state.selectedLogic = -1;
       state.selectedReportName = null;
     }
     state.loading = true;
-    state.sheets = [];
-    state.dataSorts = [];
-    state.current = 0;
-    state.fileName = '';
-    state.status = 'Analizando archivo…';
-    if (['excel', 'logic', 'reports'].includes(activeSection)) showSection(activeSection, true);
-    const res = await window.api.loadExcel(filePath);
+    state.status = 'Cargando datos…';
+    if (activeSection === 'source') showSection('source', true);
+    const res = await loader();
     if (!res.ok) {
       showError(res.message);
     } else {
-      state.sheets = res.sheets;
-      state.fileName = res.fileName;
+      state.dataSorts = [];
+      state.current = 0;
+      applyLoaded(res);
+      loaded = true;
     }
   } catch (err) {
     showError(err.message);
@@ -61,8 +67,22 @@ async function openPath(filePath) {
     state.loading = false;
     state.status = '';
     opening = false;
-    if (['excel', 'logic', 'reports'].includes(activeSection)) showSection(activeSection, true);
+    if (loaded && activeSection === 'source') showSection('excel');
+    else if (['source', 'excel', 'logic', 'reports'].includes(activeSection)) showSection(activeSection, true);
   }
+  return loaded;
+}
+
+async function openPath(filePath) {
+  if (!/\.xlsx$/i.test(filePath)) {
+    showError('Solo se admiten archivos .xlsx.');
+    return false;
+  }
+  return loadFrom(() => window.api.loadExcel(filePath));
+}
+
+function loadApi(config) {
+  return loadFrom(() => window.api.loadApi(config));
 }
 
 async function exportLogics(logics, kind) {
@@ -72,7 +92,7 @@ async function exportLogics(logics, kind) {
 
 window.api.onProgress((p) => {
   if (!state.loading) return;
-  state.status = `Analizando "${p.sheet}": ${p.rows.toLocaleString()} filas…`;
+  state.status = p.saving ? 'Guardando en el proyecto…' : `Analizando "${p.sheet}": ${p.rows.toLocaleString()} filas…`;
   updateStatus();
 });
 
@@ -90,6 +110,8 @@ function showSection(name, force = false) {
   });
   if (name === 'excel') {
     disposeSection = mountExcel(section);
+  } else if (name === 'source') {
+    disposeSection = mountSource(section, state, { showError, openPath, loadApi, updateStatus });
   } else if (name === 'logic') {
     disposeSection = mountLogic(section, state, { showError, exportLogics });
   } else if (name === 'reports') {
@@ -123,6 +145,10 @@ menuButton.addEventListener('click', () => {
   appMenu.hidden = !open;
   menuButton.setAttribute('aria-expanded', String(open));
 });
+$('menu-new-source').addEventListener('click', () => {
+  closeMenu();
+  showSection('source');
+});
 document.addEventListener('click', (event) => {
   if (!appMenu.hidden && !appMenu.contains(event.target) && !menuButton.contains(event.target)) closeMenu();
 });
@@ -148,24 +174,13 @@ function mountExcel(section) {
   if (!state.sheets.length) {
     section.innerHTML = `
       <div id="welcome">
-        <div id="drop" class="drop">
-          <h1>Macrohive</h1>
-          <p>Arrastra un archivo <code>.xlsx</code> aquí o</p>
-          <button id="pick" type="button">Abrir archivo…</button>
-          <p class="hint">La primera fila debe contener encabezados y el archivo no debe tener fórmulas.</p>
-          <p id="status" class="status"></p>
+        <div class="drop">
+          <h1>Vista de datos</h1>
+          <p>Aún no hay datos cargados.</p>
+          <button id="goSource" type="button">Ir a Origen de datos</button>
         </div>
       </div>`;
-    $('pick').disabled = state.loading;
-    updateStatus();
-    $('pick').addEventListener('click', async () => {
-      try {
-        const path = await window.api.pickFile();
-        if (path) await openPath(path);
-      } catch (err) {
-        showError(err.message);
-      }
-    }, { signal });
+    $('goSource').addEventListener('click', () => showSection('source'), { signal });
   } else {
     section.innerHTML = `
       <div id="sheetView">
@@ -228,27 +243,6 @@ function mountExcel(section) {
     window.addEventListener('resize', scheduleRender, { signal });
     selectSheet(state.current);
   }
-
-  document.addEventListener('dragover', () => {
-    const drop = $('drop');
-    if (drop && !state.loading) drop.classList.add('over');
-  }, { signal });
-  document.addEventListener('dragleave', () => {
-    const drop = $('drop');
-    if (drop) drop.classList.remove('over');
-  }, { signal });
-  document.addEventListener('drop', (event) => {
-    const drop = $('drop');
-    if (drop) drop.classList.remove('over');
-    const file = event.dataTransfer.files[0];
-    if (file && !state.loading) {
-      try {
-        openPath(window.api.pathForFile(file));
-      } catch (err) {
-        showError(err.message);
-      }
-    }
-  }, { signal });
 
   function selectSheet(index) {
     ++renderToken;
@@ -386,4 +380,21 @@ function sortableCell(text, index, sort) {
   return element;
 }
 
-showSection('excel');
+async function init() {
+  try {
+    const res = await window.api.openProject?.();
+    if (res?.ok) {
+      applyLoaded(res);
+      if (res.source) {
+        state.sourceType = res.source.type;
+        if (res.source.type === 'api') Object.assign(state.apiForm, res.source.config);
+      }
+    } else if (res) {
+      showError(res.message);
+    }
+  } catch (err) {
+    showError(err.message);
+  }
+  showSection('excel');
+}
+init();

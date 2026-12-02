@@ -9,6 +9,13 @@ let worker = null;
 let seq = 0;
 const pending = new Map();
 
+// TEMP vive en la raíz de la app (junto al ejecutable cuando está empaquetada).
+function projectDir() {
+  if (process.env.MACROHIVE_PROJECT_DIR) return process.env.MACROHIVE_PROJECT_DIR;
+  const root = app.isPackaged ? path.dirname(process.execPath) : app.getAppPath();
+  return path.join(root, 'TEMP');
+}
+
 function startWorker() {
   worker = utilityProcess.fork(path.join(__dirname, 'worker', 'worker.js'));
   worker.on('message', (msg) => {
@@ -70,11 +77,43 @@ ipcMain.handle('excel:load', async (event, filePath) => {
   if (typeof filePath !== 'string' || !/\.xlsx$/i.test(filePath)) {
     return { ok: false, validation: true, message: 'Solo se admiten archivos .xlsx.' };
   }
+  return loadSource({ type: 'load', filePath, fileName: path.basename(filePath) }, event);
+});
+
+async function loadSource(payload, event) {
   try {
-    const res = await request({ type: 'load', filePath }, (p) => event.sender.send('excel:progress', p));
-    return { ok: true, fileName: path.basename(filePath), sheets: res.sheets };
+    const res = await request(payload, (p) => event.sender.send('excel:progress', p));
+    return { ok: true, sheets: res.sheets, source: res.source };
   } catch (err) {
     return { ok: false, validation: !!err.validation, message: err.message };
+  }
+}
+
+function validApiConfig(c) {
+  return c && typeof c === 'object' && typeof c.url === 'string' && typeof c.method === 'string' &&
+    (c.auth == null || typeof c.auth === 'string') && (c.body == null || typeof c.body === 'string');
+}
+
+ipcMain.handle('api:load', async (event, config) => {
+  if (!validApiConfig(config)) return { ok: false, validation: true, message: 'La configuración de la API no es válida.' };
+  return loadSource({ type: 'load-api', config }, event);
+});
+
+ipcMain.handle('api:test', async (_event, config) => {
+  if (!validApiConfig(config)) return { ok: false, error: 'La configuración de la API no es válida.' };
+  try {
+    return await request({ type: 'test-api', config }).then((res) => res.result);
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+
+ipcMain.handle('project:open', async () => {
+  try {
+    const res = await request({ type: 'project-open', dir: projectDir() });
+    return { ok: true, sheets: res.sheets, source: res.source };
+  } catch (err) {
+    return { ok: false, message: err.message };
   }
 });
 

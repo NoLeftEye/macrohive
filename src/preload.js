@@ -4,6 +4,9 @@ contextBridge.exposeInMainWorld('api', {
   pickFile: () => ipcRenderer.invoke('excel:pick'),
   pathForFile: (file) => webUtils.getPathForFile(file),
   loadExcel: (filePath) => ipcRenderer.invoke('excel:load', filePath),
+  loadApi: (config) => ipcRenderer.invoke('api:load', config),
+  testApi: (config) => ipcRenderer.invoke('api:test', config),
+  openProject: () => ipcRenderer.invoke('project:open'),
   getRows: (sheet, start, count, sort = null) => ipcRenderer.invoke('excel:rows', { sheet, start, count, sort }),
   createReport: (logic) => ipcRenderer.invoke('report:create', logic),
   getReportEntries: (reportId, sheet, start, count) =>

@@ -2,7 +2,10 @@
 const { parseExcel, ExcelValidationError } = require('./excel-parser');
 const ReportEngine = require('./report-engine');
 const { sortRows } = require('./sort');
+const Db = require('./db');
+const { fetchApiSheet, testApi, ApiSourceError } = require('./api-source');
 
+let db = null;
 let data = null;
 let report = null;
 let sortedSheets = new Map();
@@ -12,21 +15,43 @@ function currentReport(id) {
   return report.sheets;
 }
 
+function sheetsMeta() {
+  return data.map((s) => ({ name: s.name, headers: s.headers, rowCount: s.rows.length }));
+}
+
+// Los datos se persisten en "proyecto" y la vista se alimenta siempre desde ahí.
+function hydrateFromProject() {
+  data = Db.loadDataset(db);
+  report = null;
+  sortedSheets = new Map();
+  return { sheets: data.length ? sheetsMeta() : [], source: Db.getSource(db) };
+}
+
 process.parentPort.on('message', async ({ data: msg }) => {
   try {
-    if (msg.type === 'load') {
-      data = null;
-      report = null;
-      sortedSheets = new Map();
-      const result = await parseExcel(msg.filePath, (p) =>
-        process.parentPort.postMessage({ id: msg.id, type: 'progress', progress: p })
-      );
-      data = result.sheets;
-      process.parentPort.postMessage({
-        id: msg.id,
-        type: 'loaded',
-        sheets: data.map((s) => ({ name: s.name, headers: s.headers, rowCount: s.rows.length })),
-      });
+    if (msg.type === 'project-open') {
+      if (db) db.close();
+      db = Db.openProject(msg.dir);
+      process.parentPort.postMessage({ id: msg.id, type: 'loaded', ...hydrateFromProject() });
+    } else if (msg.type === 'load' || msg.type === 'load-api') {
+      if (!db) throw new Error('El proyecto no está abierto.');
+      let source;
+      let sheets;
+      if (msg.type === 'load') {
+        const result = await parseExcel(msg.filePath, (p) =>
+          process.parentPort.postMessage({ id: msg.id, type: 'progress', progress: p })
+        );
+        sheets = result.sheets;
+        source = { type: 'excel', config: { fileName: msg.fileName, filePath: msg.filePath } };
+      } else {
+        sheets = [await fetchApiSheet(msg.config)];
+        source = { type: 'api', config: msg.config };
+      }
+      process.parentPort.postMessage({ id: msg.id, type: 'progress', progress: { saving: true } });
+      Db.saveDataset(db, source, sheets);
+      process.parentPort.postMessage({ id: msg.id, type: 'loaded', ...hydrateFromProject() });
+    } else if (msg.type === 'test-api') {
+      process.parentPort.postMessage({ id: msg.id, type: 'tested', result: await testApi(msg.config) });
     } else if (msg.type === 'rows') {
       const sheet = data && data[msg.sheet];
       if (!sheet || !Number.isSafeInteger(msg.start) || msg.start < 0 ||
@@ -71,7 +96,7 @@ process.parentPort.on('message', async ({ data: msg }) => {
     process.parentPort.postMessage({
       id: msg.id,
       type: 'error',
-      validation: err instanceof ExcelValidationError,
+      validation: err instanceof ExcelValidationError || err instanceof ApiSourceError,
       message: err.message,
     });
   }

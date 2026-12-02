@@ -7,6 +7,7 @@ const ExcelJS = require('exceljs');
 const JSZip = require(require.resolve('jszip', { paths: [require.resolve('exceljs')] }));
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mci-report-test-'));
+process.env.MACROHIVE_PROJECT_DIR = path.join(directory, 'TEMP');
 const excelFile = path.join(directory, 'datos.xlsx');
 const logicFile = path.join(directory, 'logicas.json');
 const logic = {
@@ -65,7 +66,7 @@ app.on('browser-window-created', (_event, win) => {
       await evaluate('document.querySelector(\'[data-section="reports"]\').click()');
       await evaluate('document.querySelector(\'[data-action="select-report"]\').click()');
       assert.match(await evaluate('document.querySelector(".report-content").textContent'), /Abre un Excel/);
-      await evaluate('document.querySelector(\'[data-section="excel"]\').click()');
+      await evaluate('document.querySelector(\'[data-section="source"]\').click()');
       await evaluate('document.querySelector("#pick").click()');
       await waitFor('!!document.querySelector("#sheetView")');
       assert.equal(await evaluate('document.querySelector("#fileName").textContent'), 'datos.xlsx');
@@ -159,7 +160,7 @@ app.on('browser-window-created', (_event, win) => {
     } finally {
       if (fs.existsSync(excelFile)) fs.unlinkSync(excelFile);
       if (fs.existsSync(logicFile)) fs.unlinkSync(logicFile);
-      fs.rmdirSync(directory);
+      try { fs.rmSync(directory, { recursive: true, force: true }); } catch { /* el worker puede conservar el archivo abierto */ }
       app.exit(result);
     }
   });

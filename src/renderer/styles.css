@@ -174,6 +174,28 @@ button:hover { background: #1c8ad6; }
 button:disabled { opacity: .6; cursor: default; }
 .hint { color: var(--muted); font-size: 12px; }
 .status { color: #4ec9b0; min-height: 1em; }
+.source-section { overflow: auto; padding: 32px; }
+.source-box { max-width: 640px; }
+.source-box h1 { font-size: 20px; font-weight: 400; margin: 0 0 16px; }
+.source-section .drop { margin-top: 8px; }
+.api-form { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+.field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 4px; }
+.api-form .field { margin-bottom: 0; }
+.field-row { display: flex; gap: 12px; }
+.field.grow { flex: 1; }
+.field label, .check { font-size: 12px; color: var(--muted); }
+.check { display: flex; align-items: center; gap: 6px; }
+.source-section input[type="text"], .source-section select, .source-section textarea {
+  background: var(--bg3); color: var(--fg); border: 1px solid var(--border); border-radius: 2px; padding: 6px 8px; font: inherit;
+}
+.source-section textarea { font-family: Consolas, monospace; resize: vertical; }
+.source-section input:focus, .source-section select:focus, .source-section textarea:focus { outline: 1px solid var(--accent); }
+.actions { display: flex; gap: 8px; }
+button.secondary { background: var(--bg3); border: 1px solid var(--border); color: var(--fg); }
+button.secondary:hover { background: #3a3a3d; }
+.api-result { padding: 8px 12px; border-radius: 2px; border: 1px solid var(--border); }
+.api-result.ok { border-color: #4ec9b0; color: #4ec9b0; }
+.api-result.fail { border-color: #f48771; color: #f48771; }
 
 #sheetView { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .file-name { flex: none; height: 28px; padding: 6px 10px; overflow: hidden; text-overflow: ellipsis;

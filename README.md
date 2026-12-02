@@ -4,7 +4,10 @@ App Electron (tema oscuro) que carga archivos Excel `.xlsx` y los muestra en una
 
 - Reglas: la primera fila de cada hoja son encabezados (texto, sin vacíos ni duplicados) y no se aceptan fórmulas; si se incumplen se muestra el error y no se continúa.
 - El análisis corre en un `utilityProcess` (streaming) y la UI pide solo las filas visibles.
-- La barra lateral incluye Origen de datos, Tipado de datos, Vista de datos, Lógicas, Reportes, Configuración y Análisis. Origen de datos, Tipado de datos y Configuración están vacías. Al salir de la vista de datos se desmonta la interfaz, pero el libro permanece en memoria para volver sin analizarlo de nuevo.
+- La barra lateral incluye Origen de datos, Tipado de datos, Vista de datos, Lógicas, Reportes, Configuración y Análisis. Tipado de datos y Configuración están vacías.
+- **Origen de datos**: se elige primero el tipo (Archivo Excel o API) y solo se muestra el formulario de ese tipo. La API recibe URL, método, header Authorization y un body opcional (desactivado por defecto; no disponible con GET); el botón **Tests** prueba la petición sin guardar. La respuesta debe ser un arreglo JSON de objetos (las claves son los encabezados).
+- **Persistencia**: los datos cargados se guardan con SQLite (`better-sqlite3`) en `TEMP/proyecto`, dentro de la raíz de la app (ignorado por Git; el header Authorization se guarda tal cual). Al iniciar, si existe ese archivo se carga en la vista de datos. SQLite y las peticiones de red se ejecutan en el `utilityProcess`. Tras cargar un origen, la vista se alimenta desde `proyecto`.
+- La **Vista de datos** solo muestra los datos del proyecto; el libro permanece en memoria del worker para volver sin recargar.
 - En la vista de datos y el resumen de Reportes, selecciona un encabezado para ordenar de forma ascendente, descendente o volver al orden original. El ordenamiento abarca todas las filas, no solo las visibles, y no modifica los datos originales ni el detalle del reporte.
 - En Windows se usan los controles nativos de ventana en una barra superior personalizada. El campo de búsqueda es solo visual por ahora.
 - En **Lógicas** se crean planos de agrupaciones, medidas y condiciones para las hojas del Excel. Se pueden importar o exportar individualmente o como documento; las lógicas viven en memoria durante la sesión.
