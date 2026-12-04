@@ -85,6 +85,25 @@ function satisfies(row, conditions) {
   return disjunction || conjunction;
 }
 
+function prepareConditions(sheet, conditions) {
+  if (!Array.isArray(conditions)) throw new Error('Los filtros no son válidos.');
+  return conditions.map((item) => {
+    if (!item || typeof item.column !== 'string' || typeof item.value !== 'string' ||
+        !LogicModel.OPERATORS.includes(item.operator)) throw new Error('El filtro no es válido.');
+    const index = sheet.headers.indexOf(item.column);
+    if (index < 0) throw new Error(`Falta la columna ${JSON.stringify(item.column)}.`);
+    const columnType = sheet.columnTypes && sheet.columnTypes[index];
+    let parsed;
+    if (item.operator !== '~' && item.value !== '' && ['number', 'date', 'boolean'].includes(columnType)) {
+      const booleanText = item.value.trim().toLowerCase();
+      parsed = columnType === 'boolean' && ['true', 'false'].includes(booleanText)
+        ? booleanText === 'true' : Typing.convert(item.value, columnType);
+      if (parsed === null) throw new Error(`El filtro de ${JSON.stringify(item.column)} tiene un valor incompatible con su tipo.`);
+    }
+    return { ...item, index, columnType, parsed };
+  });
+}
+
 function createReport(logic, sheets) {
   LogicModel.makeDocument([logic], 'logic');
   if (!Array.isArray(sheets)) throw new Error('Abre una fuente de datos antes de generar el reporte.');
@@ -96,19 +115,7 @@ function createReport(logic, sheets) {
   const reports = sheets.filter((sheet) => referenced.has(sheet.name)).map((sheet) => {
     const groups = logic.groups.filter((item) => item.sheet === sheet.name)
       .map((item) => ({ column: item.column, index: sheet.headers.indexOf(item.column) }));
-    const conditions = logic.conditions.filter((item) => item.sheet === sheet.name)
-      .map((item) => {
-        const index = sheet.headers.indexOf(item.column);
-        const columnType = sheet.columnTypes && sheet.columnTypes[index];
-        let parsed;
-        if (item.operator !== '~' && item.value !== '' && ['number', 'date', 'boolean'].includes(columnType)) {
-          const booleanText = item.value.trim().toLowerCase();
-          parsed = columnType === 'boolean' && ['true', 'false'].includes(booleanText)
-            ? booleanText === 'true' : Typing.convert(item.value, columnType);
-          if (parsed === null) throw new Error(`El filtro de ${JSON.stringify(item.column)} tiene un valor incompatible con su tipo.`);
-        }
-        return { ...item, index, columnType, parsed };
-      });
+    const conditions = prepareConditions(sheet, logic.conditions.filter((item) => item.sheet === sheet.name));
     const measures = logic.measures.filter((item) => item.sheet === sheet.name)
       .map((item) => {
         const index = item.operation === 'count' ? -1 : sheet.headers.indexOf(item.column);
@@ -340,4 +347,4 @@ function toggle(report, id) {
   return report.root.visible;
 }
 
-module.exports = { createReport, summary, getEntries, getSummaryEntries, toggle };
+module.exports = { createReport, summary, getEntries, getSummaryEntries, toggle, prepareConditions, matches };

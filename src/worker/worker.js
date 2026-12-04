@@ -7,6 +7,8 @@ const Db = require('./db');
 const { fetchApiSheet, testApi, ApiSourceError } = require('./api-source');
 const Typing = require('./typing');
 const TypingDocument = require('./typing-document');
+const { createDataView } = require('./data-view');
+const { RefreshScheduler } = require('./refresh-scheduler');
 
 let db = null;
 let data = null;
@@ -14,6 +16,29 @@ let original = null;
 let report = null;
 let sortedSheets = new Map();
 let revision = 0;
+let dataView = null;
+let loadQueue = Promise.resolve();
+
+function queueLoad(operation) {
+  const task = loadQueue.then(operation, operation);
+  loadQueue = task.then(() => undefined, () => undefined);
+  return task;
+}
+
+async function refreshScheduled(sourceId, active, signal) {
+  return queueLoad(async () => {
+    if (!active()) return null;
+    const source = Db.getSources(db).find((item) => item.id === sourceId && item.type === 'api');
+    if (!source) throw new Error('La fuente API ya no está disponible.');
+    const sheet = await fetchApiSheet(source.config, signal);
+    if (!active()) return null;
+    Db.saveSources(db, [{ sheet, source: { type: 'api', config: source.config } }], sourceId);
+    return hydrateFromProject();
+  });
+}
+
+const scheduler = new RefreshScheduler(refreshScheduled, (event) =>
+  process.parentPort.postMessage({ type: 'schedule-event', event }));
 
 function currentReport(id) {
   if (!report || report.id !== id) throw new Error('El reporte ya no está disponible. Actualízalo.');
@@ -30,6 +55,7 @@ function hydrateFromProject() {
   original = Db.loadDataset(db);
   data = original.map((sheet) => sheet.columnTypes ? Typing.apply(sheet, sheet.columnTypes) : sheet);
   report = null;
+  dataView = null;
   sortedSheets = new Map();
   revision++;
   return { sheets: data.length ? sheetsMeta() : [], sources: Db.getSources(db) };
@@ -38,35 +64,50 @@ function hydrateFromProject() {
 process.parentPort.on('message', async ({ data: msg }) => {
   try {
     if (msg.type === 'project-open') {
-      if (db) db.close();
-      db = Db.openProject(msg.dir);
-      process.parentPort.postMessage({ id: msg.id, type: 'loaded', ...hydrateFromProject() });
+      scheduler.stopAll();
+      const result = await queueLoad(() => {
+        scheduler.stopAll();
+        if (db) db.close();
+        db = Db.openProject(msg.dir);
+        return hydrateFromProject();
+      });
+      process.parentPort.postMessage({ id: msg.id, type: 'loaded', ...result });
     } else if (msg.type === 'excel-sheets') {
       process.parentPort.postMessage({ id: msg.id, type: 'excel-sheets', sheets: await listExcelSheets(msg.filePath) });
     } else if (msg.type === 'load' || msg.type === 'load-api' || msg.type === 'refresh-api') {
-      if (!db) throw new Error('El proyecto no está abierto.');
-      let additions;
-      if (msg.type === 'load') {
-        if (!Array.isArray(msg.sheetNames) || !msg.sheetNames.length ||
-            msg.sheetNames.length > Db.MAX_SOURCES || (msg.replaceId != null && msg.sheetNames.length !== 1)) {
-          throw new ExcelValidationError('Selecciona entre una y cinco hojas; para sustituir selecciona una sola.');
+      const result = await queueLoad(async () => {
+        if (!db) throw new Error('El proyecto no está abierto.');
+        let additions;
+        if (msg.type === 'load') {
+          if (!Array.isArray(msg.sheetNames) || !msg.sheetNames.length ||
+              msg.sheetNames.length > Db.MAX_SOURCES || (msg.replaceId != null && msg.sheetNames.length !== 1)) {
+            throw new ExcelValidationError('Selecciona entre una y cinco hojas; para sustituir selecciona una sola.');
+          }
+          const parsed = await parseExcel(msg.filePath, (p) =>
+            process.parentPort.postMessage({ id: msg.id, type: 'progress', progress: p }), msg.sheetNames
+          );
+          additions = parsed.sheets.map((sheet) => ({ sheet,
+            source: { type: 'excel', config: { fileName: msg.fileName, filePath: msg.filePath, sheetName: sheet.name } } }));
+        } else {
+          const existing = msg.type === 'refresh-api' ? Db.getSources(db).find((source) => source.id === msg.replaceId) : null;
+          if (msg.type === 'refresh-api' && (!existing || existing.type !== 'api')) {
+            throw new Error('La fuente API ya no está disponible.');
+          }
+          const config = existing ? existing.config : msg.config;
+          additions = [{ sheet: await fetchApiSheet(config), source: { type: 'api', config } }];
         }
-        const result = await parseExcel(msg.filePath, (p) =>
-          process.parentPort.postMessage({ id: msg.id, type: 'progress', progress: p }), msg.sheetNames
-        );
-        additions = result.sheets.map((sheet) => ({ sheet,
-          source: { type: 'excel', config: { fileName: msg.fileName, filePath: msg.filePath, sheetName: sheet.name } } }));
-      } else {
-        const existing = msg.type === 'refresh-api' ? Db.getSources(db).find((source) => source.id === msg.replaceId) : null;
-        if (msg.type === 'refresh-api' && (!existing || existing.type !== 'api')) {
-          throw new Error('La fuente API ya no está disponible.');
-        }
-        const config = existing ? existing.config : msg.config;
-        additions = [{ sheet: await fetchApiSheet(config), source: { type: 'api', config } }];
+        process.parentPort.postMessage({ id: msg.id, type: 'progress', progress: { saving: true } });
+        Db.saveSources(db, additions, msg.replaceId == null ? null : msg.replaceId);
+        return hydrateFromProject();
+      });
+      process.parentPort.postMessage({ id: msg.id, type: 'loaded', ...result });
+    } else if (msg.type === 'schedule-refresh') {
+      if (!db || !Db.getSources(db).some((source) => source.id === msg.sourceId && source.type === 'api')) {
+        throw new Error('La fuente API ya no está disponible.');
       }
-      process.parentPort.postMessage({ id: msg.id, type: 'progress', progress: { saving: true } });
-      Db.saveSources(db, additions, msg.replaceId == null ? null : msg.replaceId);
-      process.parentPort.postMessage({ id: msg.id, type: 'loaded', ...hydrateFromProject() });
+      if (msg.seconds === null) scheduler.stop(msg.sourceId);
+      else scheduler.start(msg.sourceId, msg.seconds);
+      process.parentPort.postMessage({ id: msg.id, type: 'schedule-refresh' });
     } else if (msg.type === 'test-api') {
       process.parentPort.postMessage({ id: msg.id, type: 'tested', result: await testApi(msg.config) });
     } else if (msg.type === 'typing-profile') {
@@ -82,6 +123,7 @@ process.parentPort.on('message', async ({ data: msg }) => {
       original.forEach((sheet, index) => { sheet.columnTypes = types[index]; });
       data = converted;
       report = null;
+      dataView = null;
       sortedSheets = new Map();
       revision++;
       process.parentPort.postMessage({ id: msg.id, type: 'typing-applied', revision, sheets: sheetsMeta() });
@@ -105,6 +147,7 @@ process.parentPort.on('message', async ({ data: msg }) => {
       sheet.columnTypes = types;
       data[msg.sheet] = converted;
       report = null;
+      dataView = null;
       sortedSheets = new Map();
       revision++;
       process.parentPort.postMessage({ id: msg.id, type: 'typing-applied', revision, sheets: sheetsMeta() });
@@ -130,6 +173,25 @@ process.parentPort.on('message', async ({ data: msg }) => {
       }
       const rows = source.slice(msg.start, msg.start + msg.count);
       process.parentPort.postMessage({ id: msg.id, type: 'rows', rows });
+    } else if (msg.type === 'data-view') {
+      if (msg.revision != null && msg.revision !== revision) {
+        throw new Error('Los datos cambiaron. Vuelve a ejecutar la acción.');
+      }
+      const sheet = data && data[msg.sheet];
+      const rows = createDataView(sheet, msg.filters, msg.sort);
+      dataView = { id: msg.id, rows };
+      process.parentPort.postMessage({ id: msg.id, type: 'data-view', viewId: msg.id, rowCount: rows.length });
+    } else if (msg.type === 'data-validate') {
+      const sheet = data && data[msg.sheet];
+      if (!sheet) throw new Error('La fuente de datos ya no está disponible.');
+      ReportEngine.prepareConditions(sheet, msg.filters);
+      process.parentPort.postMessage({ id: msg.id, type: 'data-validate', revision });
+    } else if (msg.type === 'data-view-rows') {
+      if (!dataView || dataView.id !== msg.viewId) throw new Error('La vista filtrada ya no está disponible.');
+      if (!Number.isSafeInteger(msg.start) || msg.start < 0 || !Number.isSafeInteger(msg.count) ||
+          msg.count < 1 || msg.count > 200) throw new Error('La solicitud de filas no es válida.');
+      process.parentPort.postMessage({ id: msg.id, type: 'rows',
+        rows: dataView.rows.slice(msg.start, msg.start + msg.count) });
     } else if (msg.type === 'report') {
       report = null;
       const sheets = ReportEngine.createReport(msg.logic, data);

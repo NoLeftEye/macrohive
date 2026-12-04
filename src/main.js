@@ -27,6 +27,10 @@ function projectDir() {
 function startWorker() {
   worker = utilityProcess.fork(path.join(__dirname, 'worker', 'worker.js'));
   worker.on('message', (msg) => {
+    if (msg.type === 'schedule-event') {
+      if (win && !win.isDestroyed()) win.webContents.send('api:schedule-event', msg.event);
+      return;
+    }
     const p = pending.get(msg.id);
     if (!p) return;
     if (msg.type === 'progress') {
@@ -41,6 +45,7 @@ function startWorker() {
     for (const p of pending.values()) p.reject(new Error('El proceso de análisis terminó inesperadamente.'));
     pending.clear();
     worker = null;
+    if (win && !win.isDestroyed()) win.webContents.send('api:schedule-event', { kind: 'worker-exit' });
   });
 }
 
@@ -117,6 +122,10 @@ ipcMain.handle('api:load', async (event, config) => {
 ipcMain.handle('api:refresh', async (event, replaceId) =>
   loadSource({ type: 'refresh-api', replaceId }, event));
 
+ipcMain.handle('api:schedule', async (_event, { sourceId, seconds }) => {
+  await request({ type: 'schedule-refresh', sourceId, seconds });
+});
+
 ipcMain.handle('api:test', async (_event, config) => {
   if (!validApiConfig(config)) return { ok: false, error: 'La configuración de la API no es válida.' };
   try {
@@ -151,6 +160,21 @@ ipcMain.handle('settings:set-accent', (_event, color) => {
 
 ipcMain.handle('excel:rows', async (_e, { sheet, start, count, sort }) => {
   const res = await request({ type: 'rows', sheet, start, count, sort });
+  return res.rows;
+});
+
+ipcMain.handle('data:view', async (_event, { sheet, filters, sort, revision }) => {
+  const res = await request({ type: 'data-view', sheet, filters, sort, revision });
+  return { viewId: res.viewId, rowCount: res.rowCount };
+});
+
+ipcMain.handle('data:validate', async (_event, { sheet, filters }) => {
+  const res = await request({ type: 'data-validate', sheet, filters });
+  return res.revision;
+});
+
+ipcMain.handle('data:rows', async (_event, { viewId, start, count }) => {
+  const res = await request({ type: 'data-view-rows', viewId, start, count });
   return res.rows;
 });
 

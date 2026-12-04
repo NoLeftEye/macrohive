@@ -80,7 +80,8 @@ app.whenReady().then(async () => {
     await waitFor('document.querySelector("#section h1").textContent === "Análisis"');
     await evaluate('document.querySelector(\'[data-section="excel"]\').click()');
     await waitFor('!!document.querySelector("#sheetView") && window.uiTest.rowCalls() > 0');
-    assert.equal(await evaluate('document.querySelector("#fileName").textContent'), 'ejemplo.xlsx');
+    assert.equal(await evaluate('document.querySelector("#sourceInfo .source-kind").textContent'), 'EXCEL');
+    assert.equal(await evaluate('document.querySelector("#sourceInfo .source-detail").textContent'), 'ejemplo.xlsx');
 
     await evaluate('document.querySelector(\'[data-section="reports"]\').click()');
     await evaluate('window.uiTest.finishRows()');
@@ -395,7 +396,7 @@ app.whenReady().then(async () => {
     await evaluate('document.querySelector(\'[data-action="export-document"]\').click()');
     await waitFor('window.uiTest.exported().length === 3');
     const grouped = JSON.parse((await evaluate('window.uiTest.exported()'))[2]);
-    assert.equal(grouped.version, 2);
+    assert.equal(grouped.version, 3);
     assert.equal(grouped.folders[0].name, 'Carpeta');
     assert.deepEqual(grouped.logics.map((logic) => logic.order), [0, 1]);
     assert.deepEqual(grouped.logics[1].groups.map((item) => item.column), ['B con espacio', 'A']);

@@ -8,11 +8,17 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.invoke('excel:load', { filePath, sheetNames, replaceId }),
   loadApi: (config) => ipcRenderer.invoke('api:load', config),
   refreshApi: (sourceId) => ipcRenderer.invoke('api:refresh', sourceId),
+  scheduleApi: (sourceId, seconds) => ipcRenderer.invoke('api:schedule', { sourceId, seconds }),
+  onScheduleEvent: (callback) => ipcRenderer.on('api:schedule-event', (_event, value) => callback(value)),
   testApi: (config) => ipcRenderer.invoke('api:test', config),
   openProject: () => ipcRenderer.invoke('project:open'),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setAccentColor: (color) => ipcRenderer.invoke('settings:set-accent', color),
   getRows: (sheet, start, count, sort = null) => ipcRenderer.invoke('excel:rows', { sheet, start, count, sort }),
+  prepareDataView: (sheet, filters, sort = null, revision = null) =>
+    ipcRenderer.invoke('data:view', { sheet, filters, sort, revision }),
+  validateDataFilters: (sheet, filters) => ipcRenderer.invoke('data:validate', { sheet, filters }),
+  getDataViewRows: (viewId, start, count) => ipcRenderer.invoke('data:rows', { viewId, start, count }),
   getTypingProfile: (sheet) => ipcRenderer.invoke('typing:profile', sheet),
   applyColumnType: (sheet, column, columnType, revision) =>
     ipcRenderer.invoke('typing:apply', { sheet, column, columnType, revision }),

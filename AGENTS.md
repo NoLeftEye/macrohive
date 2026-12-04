@@ -42,14 +42,19 @@ virtualizada.
 | [`src/settings.js`](src/settings.js) | Validación, carga y escritura atómica de `Macrohive.config.json`. |
 | [`src/preload.js`](src/preload.js) | Puente que expone `window.api` a la interfaz mediante `contextBridge`. |
 | [`src/renderer/index.html`](src/renderer/index.html) | Estructura persistente, navegación, campo de búsqueda y política de seguridad de contenido. |
+| [`src/renderer/action-bar.js`](src/renderer/action-bar.js) | Sintaxis, sugerencias y presentación de errores de la barra de acciones. |
 | [`src/renderer/renderer.js`](src/renderer/renderer.js) | Ciclo de vida de secciones, interacción, carga, pestañas, caché y renderizado virtual de filas. |
 | [`src/renderer/logic-model.js`](src/renderer/logic-model.js) | Contrato y validación de documentos lógicos, referencias y compatibilidad con metadatos de hojas. |
 | [`src/renderer/typing-view.js`](src/renderer/typing-view.js) | Vista de tipado explícito, compatibilidad, referencias de las lógicas e importación/exportación. |
 | [`src/renderer/logic-view.js`](src/renderer/logic-view.js) | Editor de lógicas y ciclo de vida de su interfaz. |
 | [`src/renderer/report-view.js`](src/renderer/report-view.js) | Árbol de reportes y presentación virtualizada de resultados por hoja. |
+| [`src/renderer/analysis-view.js`](src/renderer/analysis-view.js) | Configuración, vista previa y gráficas SVG de resúmenes por lógica. |
+| [`src/renderer/data-toolbar.js`](src/renderer/data-toolbar.js) | Controles de filtros y programación de refresco en Vista de datos. |
 | [`src/renderer/styles.css`](src/renderer/styles.css) | Apariencia y dimensiones de la interfaz y la cuadrícula. |
 | [`src/worker/worker.js`](src/worker/worker.js) | Proceso auxiliar: abre e hidrata el proyecto SQLite, carga Excel o API, conserva los datos de las hojas y devuelve metadatos o filas. |
 | [`src/worker/report-engine.js`](src/worker/report-engine.js) | Evaluación de filtros, agrupaciones, medidas y consulta acotada de resultados. |
+| [`src/worker/data-view.js`](src/worker/data-view.js) | Filtrado y orden de la vista, reutilizando las comparaciones de reportes. |
+| [`src/worker/refresh-scheduler.js`](src/worker/refresh-scheduler.js) | Temporizadores, cuenta regresiva y control de refrescos API programados. |
 | [`src/worker/sort.js`](src/worker/sort.js) | Comparación estable de filas por tipo, con vacíos al final. |
 | [`src/worker/excel-parser.js`](src/worker/excel-parser.js) | Lectura con ExcelJS, validación y conversión de celdas. |
 | [`src/worker/report-export.js`](src/worker/report-export.js) | Exportación streaming del reporte vigente a Excel y validación de sus límites. |
@@ -64,6 +69,8 @@ virtualizada.
 | [`test/parser.test.js`](test/parser.test.js) | Pruebas del parser con archivos Excel generados durante las pruebas. |
 | [`test/logic-model.test.js`](test/logic-model.test.js) | Pruebas del formato lógico y compatibilidad de referencias. |
 | [`test/report-engine.test.js`](test/report-engine.test.js) | Pruebas del cálculo y navegación de resultados de reportes. |
+| [`test/analysis.test.js`](test/analysis.test.js) | Pruebas de selección y validación de datos para gráficas. |
+| [`test/data-view.test.js`](test/data-view.test.js) | Pruebas de filtros y programación de refresco. |
 | [`test/typing.test.js`](test/typing.test.js) | Pruebas de conversiones, precisión decimal, fechas y documentos de tipado. |
 | [`test/ui.test.js`](test/ui.test.js) y [`test/fixtures`](test/fixtures) | Pruebas de interfaz Electron y de importación/exportación mediante IPC. |
 | [`.gitignore`](.gitignore) | Exclusiones de Git, incluidas `node_modules` y `.env`. |
@@ -78,6 +85,8 @@ index.html + styles.css + renderer.js
             |               +---- logic-view.js ---- logic-model.js
             |               +---- typing-view.js
             |               +---- report-view.js
+            |               +---- analysis-view.js
+            |               +---- data-toolbar.js
             |               +---- source-view.js (Excel o API)
             |                       | estado y metadatos en el renderer
             | window.api (contextBridge)
@@ -149,9 +158,8 @@ privilegiadas mediante el puente de `preload.js`, no importando módulos de Node
   la carga inicial posterior lee el dataset persistido, no repite la petición.
 
 La barra lateral mantiene una sola sección montada: Origen de datos, Tipado de
-datos, Vista de datos, Lógicas, Reportes, Configuración o Análisis. Análisis es
-un ejemplo y el campo superior aún
-no ejecuta búsquedas. El menú junto al título permite abrir Origen de datos;
+datos, Vista de datos, Lógicas, Reportes, Configuración o Análisis. El campo
+superior ejecuta acciones, no búsquedas de texto. El menú junto al título permite abrir Origen de datos;
 las demás acciones están pendientes y deshabilitadas.
 Al salir de la vista de datos se desmonta su DOM, se retiran sus escuchadores, se cancela
 el renderizado programado y se invalida cualquier respuesta pendiente; además,
@@ -175,6 +183,37 @@ otro origen. El worker ordena todas las filas sin modificar las originales; el �
 mostrado corresponde a la posición en la vista ordenada. Los números, booleanos y
 textos se ordenan por tipo, con comparación de texto en español y numérica; los
 vacíos van al final en ambas direcciones y los empates mantienen el orden original.
+
+La barra inferior muestra el tipo de la fuente y un cuadro desplegable con el
+archivo o URL. La barra superior permite filtrar la hoja activa por columna,
+operador y literal: los filtros se combinan con Y y usan exactamente las reglas
+de comparación y tipado del motor de reportes. Se conservan por `source.id`
+solo durante la sesión y no afectan los datos persistidos, reportes ni análisis.
+El worker prepara una vista filtrada y ordenada, devuelve su identificador y
+conteo y pagina bloques de hasta 200 filas; un cambio de datos o tipado la
+invalida. La numeración corresponde a la vista, no al índice original. Un
+filtro que deja de ser válido tras cambiar una fuente o tipo se informa y se
+puede quitar.
+
+La barra de acciones admite `\fd`, `\dv nombre`, `\logica nombre`,
+`\reporte nombre` y `\filtrar fuente.columna operador valor`. Las referencias
+con puntos o símbolos pueden citarse como cadenas JSON; `""` representa un
+literal vacío. Los nombres se resuelven primero exactamente y luego sin
+distinguir mayúsculas si no hay ambigüedad. La barra sugiere comandos, fuentes,
+columnas y lógicas; los errores muestran neón rojo y un aviso de cinco segundos.
+Filtrar agrega condiciones solo a la Vista de datos y abre la fuente indicada.
+La validación se efectúa en el worker antes de modificar filtros, y la revisión
+impide aplicar el filtro si los datos cambian entre validación y preparación.
+
+En fuentes API se puede refrescar manualmente o programar un intervalo entero
+entre 1 y 86400 segundos. El temporizador y la cuenta regresiva viven en el
+worker, por fuente y durante la sesión; continúan al cambiar de sección y se
+detienen al cerrar o reabrir el proyecto. El intervalo siguiente comienza al
+terminar la petición anterior, sin solaparse con ella. Los errores se notifican
+y la programación reintenta tras otro intervalo. Detener o cambiar la
+programación invalida el resultado pendiente antes de persistirlo. Las cargas y
+refrescos se serializan, y cada actualización invalida cachés y reportes como
+una actualización manual, incluyendo el descarte de tipado de esa fuente.
 
 ### Tipado de datos
 
@@ -249,14 +288,14 @@ desmontan su DOM y sus escuchadores, pero las lógicas permanecen en ese estado.
 `logic-model.js` valida y comprueba referencias. La sección no solicita filas
 al worker ni procesa el origen de datos.
 
-El formato JSON contiene `format: "mci-auditor-logic"`, `version: 2`,
+El formato JSON contiene `format: "mci-auditor-logic"`, `version: 3`,
 `kind: "logic" | "document"` y un arreglo `logics`. Un documento completo incluye
 `folders`, con `{ id, name, order }`, y cada lógica incluye `id`, `folderId` (nulo
 para la raíz) y `order`. Los órdenes son índices consecutivos entre hermanos: grupos
 y lógicas sin grupo comparten la raíz; cada grupo ordena sus propias lógicas.
 Se conservan grupos vacíos. Una exportación individual omite estos metadatos de
 organización. Los campos del plano de cada lógica
-son `name`, `groups`, `measures` y `conditions`; los elementos usan `sheet` y
+son `name`, `groups`, `measures`, `conditions` y el arreglo opcional `analyses`; los elementos usan `sheet` y
 `column` separados. Una medida de conteo usa `operation: "count"` y `column`
 vacía; las demás usan `sum`, `average`, `min` o `max`. Cada condición incluye
 `operator`, `value` y `join` (`AND` o `OR`); el conector de la primera se
@@ -268,6 +307,7 @@ ante cualquier conflicto. Los cambios de nombre inválidos se revierten.
 `kind: "logic"` exige exactamente una lógica; un documento importado puede contener
 solo grupos vacíos, pero no estar completamente vacío. De la versión 1 solo se acepta
 un archivo con exactamente una lógica, que se añade sin grupo al final de la raíz.
+La versión 2 también se importa; las exportaciones nuevas usan la versión 3.
 Los nombres deben contener texto
 y las referencias deben tener hoja y, salvo el conteo, columna no vacías.
 Los archivos se limitan a 10 MB.
@@ -277,7 +317,7 @@ Ejemplo de una lógica exportada:
 ```json
 {
   "format": "mci-auditor-logic",
-  "version": 2,
+  "version": 3,
   "kind": "logic",
   "logics": [{
     "name": "Resumen de ventas",
@@ -300,6 +340,29 @@ la lógica: puede exportarse o corregirse. La comprobación no valida tipos,
 valores ni la forma de combinar hojas. Al agregar, sustituir o actualizar fuentes
 se conservan las lógicas y se vuelven a comprobar sus referencias. Una carga inicial permite
 importar primero un documento lógico y comprobarlo cuando se cargan los datos.
+
+### Análisis
+
+Cada lógica puede contener `analyses: [{ name, type, sheet, group, measure }]`.
+`type` es `bar`, `line` o `pie`; `group` es el nombre de una agrupación de la
+fuente o `null` cuando el resumen no tiene agrupaciones, y `measure` contiene
+`{ operation, column }`, con columna vacía para conteo. Se conserva solo la
+configuración, no los datos. El formato valida su estructura sin exigir que las
+referencias todavía existan en la lógica: al mostrar la gráfica se informa
+si una fuente, agrupación o medida ya no está disponible. Copiar una lógica
+copia sus análisis de forma independiente.
+
+La vista permite crear, editar y eliminar gráficas, previsualizarlas y filtrar
+por grupo de lógicas. Por cada lógica solicita `createReport` y páginas de
+`getReportSummary` sin totales; serializa esas solicitudes porque el worker
+mantiene un solo reporte vigente. La caché dura solo mientras la vista está
+montada y se descartan respuestas tardías al salir. Cada gráfica usa una fuente
+y hasta 500 combinaciones; sus etiquetas incluyen todas las agrupaciones,
+empezando por la seleccionada. No se grafican medidas vacías o no numéricas,
+ni valores fuera del rango de JavaScript. Pastel exige valores no negativos y
+al menos uno positivo. Los decimales se aproximan para el dibujo y se muestran
+sin convertir en la tabla de datos. Cambiar datos, tipado o lógica y volver a
+la vista recalcula los resultados.
 
 ### Reportes
 
@@ -380,12 +443,17 @@ tipados se guardan como números de Excel y pueden perder precisión.
 | `loadExcel(filePath, sheetNames, replaceId)` / `excel:load` | Agrega las hojas seleccionadas o sustituye una fuente Excel; devuelve `{ ok: true, sheets, sources }` o `{ ok: false, validation, message }`. Cada hoja tiene `{ name, headers, rowCount, columnTypes }`. |
 | `loadApi(config)` / `api:load` | Agrega la API configurada; devuelve `{ ok: true, sheets, sources }` o `{ ok: false, validation, message }`. |
 | `refreshApi(sourceId)` / `api:refresh` | Vuelve a consultar la API guardada y sustituye solo esa fuente. Devuelve el mismo resultado que `loadApi`. |
+| `scheduleApi(sourceId, seconds)` / `api:schedule` | Programa la fuente API con segundos enteros de 1 a 86400; `null` detiene la programación. |
+| `onScheduleEvent(callback)` / `api:schedule-event` | Notifica estado, tiempo restante, detención, errores, actualización con `sheets` y `sources`, o salida del worker. |
 | `testApi(config)` / `api:test` | Prueba la petición sin guardar el dataset; devuelve estado, duración, columnas/registros y candidatas, o un error. |
 | `openProject()` / `project:open` | Abre o crea la base SQLite y devuelve `{ ok: true, sheets, sources }`. Cada fuente incluye `id`, `type`, `config`, `loadedAt`, `name` y `rowCount`, alineada con `sheets`. |
 | `getSettings()` / `settings:get` | Devuelve la configuración de aplicación cargada al iniciar. |
 | `setAccentColor(color)` / `settings:set-accent` | Valida un color hexadecimal `#rrggbb`, lo guarda y devuelve la configuración actualizada. |
 | `onProgress(callback)` / `excel:progress` | Entrega objetos `{ sheet, rows }`; la notificación final de cada hoja también contiene `done: true`. |
 | `getRows(sheet, start, count, sort)` / `excel:rows` | Recibe el índice de hoja, inicio, cantidad y orden opcional `{ column, direction }`; devuelve un arreglo de filas, cada una un arreglo de valores. |
+| `prepareDataView(sheet, filters, sort, revision)` / `data:view` | Valida filtros `{ column, operator, value }` y orden, prepara la vista y devuelve `{ viewId, rowCount }`; `revision` opcional rechaza datos obsoletos. |
+| `validateDataFilters(sheet, filters)` / `data:validate` | Valida los filtros sin modificar la vista y devuelve la revisión del dataset. |
+| `getDataViewRows(viewId, start, count)` / `data:rows` | Devuelve hasta 200 filas de la vista vigente; rechaza identificadores obsoletos. |
 | `getTypingProfile(sheet)` / `typing:profile` | Devuelve `{ revision, columns }` con tipo observado, tipos compatibles y ejemplos de incompatibilidad por columna. |
 | `applyColumnType(sheet, column, columnType, revision)` / `typing:apply` | Aplica un tipo explícito o `null` para Original; valida revisión y compatibilidad y devuelve `{ revision, sheets }`. |
 | `importTyping(revision)` / `typing:import` | Abre y valida un documento de tipado; devuelve `{ revision, sheets }` tras aplicarlo o `null` si se cancela. |
@@ -400,13 +468,14 @@ tipados se guardan como números de Excel y pueden perder precisión.
 | `confirmLogicReplacement()` / `logic:confirm-replace` | Canal heredado para confirmar reemplazo de lógicas; el flujo de fuentes ya no lo usa. |
 
 Entre `main.js` y `worker.js`, las solicitudes `project-open`, `excel-sheets`, `load`,
-`load-api`, `refresh-api`, `test-api`, `rows`, `typing-profile`, `typing-apply`,
+`load-api`, `refresh-api`, `schedule-refresh`, `test-api`, `rows`, `data-view`, `data-validate`, `data-view-rows`, `typing-profile`, `typing-apply`,
 `typing-import`, `typing-export`, `report`, `report-entries`, `report-summary` y
 `report-toggle` y `report-export` llevan un `id`. El worker responde con el mismo `id` y un tipo
-`progress`, `loaded`, `excel-sheets`, `tested`, `rows`, `report`, `report-entries`,
+`progress`, `loaded`, `excel-sheets`, `tested`, `rows`, `data-view`, `data-validate`, `schedule-refresh`, `report`, `report-entries`,
 `report-summary`, `report-toggle`, `typing-profile`, `typing-applied`,
 `typing-export`, `report-export` o `error`. Los errores incluyen `message` y
-la marca `validation`; si el proceso auxiliar termina, el principal rechaza
+la marca `validation`; los eventos autónomos `schedule-event` no llevan `id`.
+Si el proceso auxiliar termina, el principal rechaza
 las solicitudes pendientes. El parser Excel devuelve
 `{ sheets: [{ name, headers, rows }] }`; el origen API devuelve una hoja con la
 misma forma. El worker transforma las hojas a metadatos para la carga y conserva
@@ -447,9 +516,11 @@ cifrado; la restauración de inicio lee SQLite y no vuelve a solicitar la API.
 | Tipado, compatibilidad o documentos JSON de tipos | `typing-view.js`, `typing.js`, `typing-document.js`, `db.js`, `worker.js`, `main.js` y `preload.js`; revisar cálculos y presentación en `report-engine.js`, `sort.js`, `report-view.js` y `renderer.js`. Cubrir conversión, persistencia e IPC con `test/typing.test.js`, `test/source.test.js` y `test/fixtures/report-ipc-runner.cjs`. |
 | Editor, tablas, modales o expresiones de Lógicas | `logic-view.js` y `styles.css`; revisar el montaje y estado de sesión en `renderer.js` y los flujos de interfaz en `test/fixtures/ui-runner.cjs`. |
 | Cálculo o visualización de Reportes | `report-engine.js`, `worker.js`, `main.js`, `preload.js`, `report-view.js`, `renderer.js` y `styles.css`; revisar las pruebas del motor y el flujo IPC de reportes. |
+| Gráficas o documentos de Análisis | `analysis-view.js`, `logic-model.js`, `renderer.js` y `styles.css`; revisar la compatibilidad de documentos, las pruebas de `test/analysis.test.js` y el flujo Electron de `test/fixtures/analysis-ipc-runner.cjs`. |
 | Formato, validación o compatibilidad de Lógicas | `logic-model.js` y `test/logic-model.test.js`; mantener coherentes el editor, la importación/exportación, la versión y este mapa. Revisar `main.js`, `preload.js` y `test/fixtures/logic-ipc-runner.cjs` si cambian los diálogos o el intercambio de archivos. |
 | Aspecto, controles o estructura de la ventana | `index.html`, `styles.css`, `renderer.js` y `main.js`: mantener coherentes los identificadores, las secciones y el overlay nativo. La CSP y la fuente local de iconos están en `index.html`. |
 | Tamaño de celdas, scroll o virtualización | `renderer.js` y `styles.css`. Mantener sincronizados `ROW_H` y `--row-h`, `IDX_W` y el ancho de `.cell.idx`, y `COL_W` y el ancho de `.cell`; afectan al cálculo de posiciones y al dibujo. Revisar también el tamaño de bloque y la caché al cambiar las consultas de filas. |
+| Filtros de Vista de datos o refresco programado API | `data-toolbar.js`, `renderer.js`, `data-view.js`, `refresh-scheduler.js`, `worker.js`, `main.js` y `preload.js`; mantener las reglas compartidas de `report-engine.js` y probar `test/data-view.test.js` y `test/fixtures/data-view-ipc-runner.cjs`. |
 | Dependencias o comandos | `package.json` y `package-lock.json`; revisar los consumidores de la dependencia y los comandos documentados. ExcelJS lo usa el parser y las pruebas; Electron y Electron Forge controlan ejecución y distribución. |
 | Ventana, empaquetado o instaladores | `main.js`, `package.json` y `forge.config.js`, según el cambio. Forge configura ASAR y los makers Squirrel, ZIP, DEB y RPM; comprobar los formatos y plataformas afectados. |
 

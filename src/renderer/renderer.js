@@ -6,17 +6,34 @@ const BUFFER = 20;
 const MAX_H = 30_000_000;
 const CHUNK = 200;
 
-const state = { sheets: [], sources: [], current: 0, dataSorts: [], fileName: '', sourceType: 'excel', apiForm: { url: '', method: 'GET', auth: '', bodyEnabled: false, body: '', dataPath: '' }, status: '', loading: false, logics: [], folders: [], selectedLogic: -1, selectedReportName: null };
+const state = { sheets: [], sources: [], current: 0, dataSorts: [], sourceType: 'excel', apiForm: { url: '', method: 'GET', auth: '', bodyEnabled: false, body: '', dataPath: '' }, status: '', loading: false, logics: [], folders: [], selectedLogic: -1, selectedReportName: null };
+state.dataFilters = new Map();
+state.refreshSchedules = new Map();
 let activeSection = '';
 let disposeSection = () => {};
+let applyActionFilters = null;
 let opening = false;
+let deferredRefresh = null;
+const scheduleErrors = [];
 
 function showError(msg) {
   $('errorMsg').textContent = msg;
   $('error').hidden = false;
   $('errorOk').focus();
 }
-$('errorOk').onclick = () => { $('error').hidden = true; };
+$('errorOk').onclick = () => { $('error').hidden = true; flushScheduleErrors(); };
+
+function flushScheduleErrors() {
+  if (!scheduleErrors.length || !$('error').hidden || document.querySelector('dialog[open]')) return;
+  showError(scheduleErrors.shift());
+}
+
+function showScheduleError(message) {
+  scheduleErrors.push(message);
+  const dialog = document.querySelector('dialog[open]');
+  if (dialog) dialog.addEventListener('close', () => queueMicrotask(flushScheduleErrors), { once: true });
+  else flushScheduleErrors();
+}
 
 function updateStatus() {
   const status = $('status');
@@ -43,15 +60,9 @@ function applySettings(settings) {
   if (input) input.value = color;
 }
 
-function sourceLabel(source) {
-  if (!source) return '';
-  return source.type === 'api' ? source.config.url : source.config.fileName || 'Excel';
-}
-
 function applyLoaded(res) {
   state.sheets = res.sheets;
   state.sources = res.sources || [];
-  state.fileName = sourceLabel(state.sources[state.current]);
 }
 
 async function loadFrom(loader) {
@@ -61,7 +72,7 @@ async function loadFrom(loader) {
   try {
     state.loading = true;
     state.status = 'Cargando datos…';
-    if (activeSection === 'source') showSection('source', true);
+    if (activeSection === 'source' || activeSection === 'excel') showSection(activeSection, true);
     const res = await loader();
     if (!res.ok) {
       showError(res.message);
@@ -78,7 +89,7 @@ async function loadFrom(loader) {
     state.status = '';
     opening = false;
     if (loaded && activeSection === 'source') showSection('excel');
-    else if (['source', 'excel', 'logic', 'reports', 'typing'].includes(activeSection)) showSection(activeSection, true);
+    else if (['source', 'excel', 'logic', 'reports', 'typing', 'analysis'].includes(activeSection)) showSection(activeSection, true);
   }
   return loaded;
 }
@@ -110,12 +121,74 @@ window.api.onProgress((p) => {
   updateStatus();
 });
 
+function updateScheduleStatus() {
+  const counter = $('refreshCountdown');
+  if (!counter) return;
+  const source = state.sources[state.current];
+  const schedule = source && state.refreshSchedules.get(source.id);
+  counter.hidden = !schedule;
+  if (schedule) {
+    const seconds = schedule.remainingSeconds;
+    const time = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+      .map((part) => String(part).padStart(2, '0')).join(':');
+    counter.textContent = schedule.running ? 'Actualizando…' : time;
+  }
+}
+
+function flushDeferredRefresh() {
+  const pending = deferredRefresh;
+  if (!pending || (pending.blocker.isConnected && pending.blocker.open)) return;
+  deferredRefresh = null;
+  pending.blocker.removeEventListener(pending.eventName, flushDeferredRefresh);
+  if (activeSection === pending.sectionName) showSection(pending.sectionName, true);
+}
+
+function refreshActiveSection() {
+  if (!['source', 'excel', 'logic', 'reports', 'typing', 'analysis'].includes(activeSection)) return;
+  const sectionName = activeSection;
+  const section = $('section');
+  const dialog = section.querySelector('dialog[open]');
+  const filterForm = section.querySelector('.data-filter-add[open]');
+  const blocker = dialog || filterForm;
+  if (blocker) {
+    if (deferredRefresh?.blocker === blocker) return;
+    deferredRefresh = { blocker, sectionName, eventName: dialog ? 'close' : 'toggle' };
+    blocker.addEventListener(deferredRefresh.eventName, flushDeferredRefresh);
+  } else showSection(sectionName, true);
+}
+
+window.api.onScheduleEvent?.((event) => {
+  if (event.kind === 'state') {
+    state.refreshSchedules.set(event.sourceId, event);
+    updateScheduleStatus();
+  } else if (event.kind === 'stopped') {
+    state.refreshSchedules.delete(event.sourceId);
+    updateScheduleStatus();
+  } else if (event.kind === 'updated') {
+    state.dataSorts = [];
+    applyLoaded(event);
+    refreshActiveSection();
+  } else if (event.kind === 'error') {
+    const source = state.sources.find((item) => item.id === event.sourceId);
+    showScheduleError(`No se pudo actualizar la fuente API${source ? ` "${source.name}"` : ''}: ${event.message}`);
+  } else if (event.kind === 'worker-exit' && state.refreshSchedules.size) {
+    state.refreshSchedules.clear();
+    updateScheduleStatus();
+    showScheduleError('El proceso de datos terminó; se detuvieron los refrescos programados.');
+  }
+});
+
 function showSection(name, force = false) {
   if (!state.settings) return;
   if (name === activeSection && !force) return;
+  if (deferredRefresh) {
+    deferredRefresh.blocker.removeEventListener(deferredRefresh.eventName, flushDeferredRefresh);
+    deferredRefresh = null;
+  }
   disposeSection();
   const section = $('section');
   section.replaceChildren();
+  queueMicrotask(flushScheduleErrors);
   activeSection = name;
   document.querySelectorAll('.nav-button').forEach((button) => {
     const active = button.dataset.section === name;
@@ -131,6 +204,8 @@ function showSection(name, force = false) {
     disposeSection = mountLogic(section, state, { showError, exportLogics });
   } else if (name === 'reports') {
     disposeSection = mountReports(section, state);
+  } else if (name === 'analysis') {
+    disposeSection = mountAnalysis(section, state);
   } else if (name === 'typing') {
     disposeSection = mountTyping(section, state, showError, () => {
       if (['excel', 'reports'].includes(activeSection)) showSection(activeSection, true);
@@ -142,11 +217,6 @@ function showSection(name, force = false) {
     title.textContent = { typing: 'Tipado de datos', analysis: 'Análisis' }[name];
     section.className = 'placeholder';
     section.append(title);
-    if (name === 'analysis') {
-      const description = document.createElement('p');
-      description.textContent = 'Esta sección estará disponible próximamente.';
-      section.append(description);
-    }
     disposeSection = () => {};
   }
 }
@@ -154,6 +224,63 @@ function showSection(name, force = false) {
 document.querySelectorAll('.nav-button').forEach((button) => {
   button.addEventListener('click', () => showSection(button.dataset.section));
 });
+
+function findActionName(items, name, label) {
+  const exact = items.findIndex((item) => item.name === name);
+  if (exact >= 0) return exact;
+  const matches = items.map((item, index) => ({ item, index }))
+    .filter(({ item }) => item.name.toLowerCase() === name.toLowerCase());
+  if (matches.length === 1) return matches[0].index;
+  if (matches.length > 1) throw new Error(`El nombre de ${label} es ambiguo; utiliza mayúsculas exactas.`);
+  throw new Error(`No existe ${label} ${JSON.stringify(name)}.`);
+}
+
+async function executeAction(action, isCurrent) {
+  if (!state.settings) throw new Error('La aplicación aún se está iniciando.');
+  if (action.command === 'fd') { showSection('source'); return; }
+  if (action.command === 'logica' || action.command === 'reporte') {
+    const index = findActionName(state.logics, action.name, 'la lógica');
+    if (action.command === 'logica') {
+      state.selectedLogic = index;
+      showSection('logic', true);
+    } else {
+      state.selectedReportName = state.logics[index].name;
+      showSection('reports', true);
+    }
+    return;
+  }
+  if (state.loading) throw new Error('Espera a que termine la carga de datos.');
+  const index = findActionName(state.sheets, action.command === 'dv' ? action.name : action.source, 'la fuente de datos');
+  if (action.command === 'dv') {
+    state.current = index;
+    showSection('excel', true);
+    return;
+  }
+  const sheet = state.sheets[index];
+  const source = state.sources[index];
+  const columnIndex = findActionName(sheet.headers.map((name) => ({ name })), action.column, 'la columna');
+  const previous = state.dataFilters.get(source.id);
+  const filters = [...(previous || []), { column: sheet.headers[columnIndex], operator: action.operator, value: action.value }];
+  const revision = await window.api.validateDataFilters(index, filters);
+  if (!isCurrent()) return;
+  if (state.loading || state.sheets[index] !== sheet || state.sources[index] !== source ||
+      state.dataFilters.get(source.id) !== previous) {
+    throw new Error('Los datos o filtros cambiaron. Vuelve a ejecutar la acción.');
+  }
+  state.current = index;
+  showSection('excel', true);
+  const apply = applyActionFilters;
+  try {
+    await apply(filters, revision, isCurrent);
+    if (state.dataFilters.get(source.id) !== filters) throw new Error('La vista cambió. Vuelve a ejecutar la acción.');
+  } catch (error) {
+    if (activeSection === 'excel' && applyActionFilters === apply) showSection('excel', true);
+    throw error;
+  }
+}
+
+ActionBar.mount($('search'), $('searchbox'), $('action-suggestions'), $('action-notice'),
+  () => ({ sheets: state.sheets, logics: state.logics }), executeAction);
 
 const menuButton = $('menu-button');
 const appMenu = $('app-menu');
@@ -188,7 +315,12 @@ function mountExcel(section) {
   const controller = new AbortController();
   const { signal } = controller;
   let renderToken = 0;
+  let viewToken = 0;
   let raf = 0;
+  let viewId = null;
+  let visibleRowCount = 0;
+  let busyView = false;
+  let toolbar;
   const cache = new Map();
   section.className = 'excel-section';
 
@@ -205,7 +337,7 @@ function mountExcel(section) {
   } else {
     section.innerHTML = `
       <div id="sheetView">
-        <div class="file-name" id="fileName"></div>
+        <div id="dataToolbar" class="data-toolbar" aria-label="Herramientas de datos"></div>
         <div id="grid">
           <div id="head"></div>
           <div id="viewport"><div id="spacer"></div><div id="rows"></div></div>
@@ -217,6 +349,11 @@ function mountExcel(section) {
           <button id="tabsNext" class="tabs-nav" type="button" aria-label="Hojas siguientes" hidden>
             <span class="codicon codicon-chevron-right" aria-hidden="true"></span></button>
           <div id="summary" aria-label="Resumen del archivo">
+            <details id="sourceInfo" class="source-info">
+              <summary title="Información de la fuente"><span class="codicon codicon-database" aria-hidden="true"></span><span class="source-kind"></span></summary>
+              <div class="source-detail"></div>
+            </details>
+            <span id="refreshCountdown" class="summary-item" title="Tiempo hasta el próximo refresco" hidden></span>
             <span class="summary-item" id="sumRows" title="Filas de la hoja activa"><span class="codicon codicon-list-flat" aria-hidden="true"></span><span class="v"></span></span>
             <span class="summary-item" id="sumCols" title="Columnas de la hoja activa"><span class="codicon codicon-split-horizontal" aria-hidden="true"></span><span class="v"></span></span>
             <span class="summary-item" id="sumLogics" title="Lógicas cargadas"><span class="codicon codicon-symbol-operator" aria-hidden="true"></span><span class="v"></span></span>
@@ -224,7 +361,10 @@ function mountExcel(section) {
           </div>
         </footer>
       </div>`;
-    $('fileName').textContent = state.fileName;
+    toolbar = mountDataToolbar(section, state, { applyFilters: (filters) => setView(filters), refreshApi, showError });
+    applyActionFilters = (filters, revision, isCurrent) =>
+      setView(filters, state.dataSorts[state.current], false, revision, isCurrent);
+    signal.addEventListener('abort', toolbar.dispose);
     const tabs = $('tabs');
     const updateTabsNav = () => {
       const overflow = tabs.scrollWidth > tabs.clientWidth + 1;
@@ -252,20 +392,16 @@ function mountExcel(section) {
       const button = event.target.closest('[data-sort-column]');
       if (!button) return;
       const column = Number(button.dataset.sortColumn);
-      state.dataSorts[state.current] = nextSort(state.dataSorts[state.current], column);
-      ++renderToken;
-      cache.clear();
-      $('rows').replaceChildren();
-      $('viewport').scrollTop = 0;
-      renderHeaders();
-      $('head').querySelector(`[data-sort-column="${column}"]`)?.focus();
-      scheduleRender();
+      const sort = nextSort(state.dataSorts[state.current], column);
+      setView(currentFilters(), sort).then(() =>
+        $('head')?.querySelector(`[data-sort-column="${column}"]`)?.focus()).catch((error) => showError(error.message));
     }, { signal });
     window.addEventListener('resize', scheduleRender, { signal });
     selectSheet(state.current);
   }
 
   function selectSheet(index) {
+    ++viewToken;
     ++renderToken;
     cancelAnimationFrame(raf);
     cache.clear();
@@ -275,20 +411,66 @@ function mountExcel(section) {
       tab.setAttribute('aria-pressed', String(i === index));
     });
     const sheet = state.sheets[index];
-    state.fileName = sourceLabel(state.sources[index]);
-    $('fileName').textContent = state.fileName;
+    viewId = null;
+    visibleRowCount = sheet.rowCount;
+    toolbar.render();
+    queueMicrotask(flushDeferredRefresh);
+    renderHeaders();
+    updateScheduleStatus();
     $('tabs').children[index]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    $('sumRows').lastElementChild.textContent = `${sheet.rowCount.toLocaleString()} filas`;
     $('sumCols').lastElementChild.textContent = `${sheet.headers.length.toLocaleString()} columnas`;
     $('sumLogics').lastElementChild.textContent = `${state.logics.length.toLocaleString()} lógicas`;
     $('sumFolders').lastElementChild.textContent = `${state.folders.length.toLocaleString()} ${state.folders.length === 1 ? 'grupo' : 'grupos'}`;
     const width = IDX_W + sheet.headers.length * COL_W;
-    renderHeaders();
-    $('spacer').style.height = Math.min(sheet.rowCount * ROW_H, MAX_H) + 'px';
     $('rows').style.width = width + 'px';
+    $('rows').replaceChildren();
     $('viewport').scrollTop = 0;
     $('viewport').scrollLeft = 0;
-    scheduleRender();
+    setView(currentFilters(), state.dataSorts[index], true).catch((error) => showError(error.message));
+  }
+
+  function currentFilters() {
+    return state.dataFilters.get(state.sources[state.current].id) || [];
+  }
+
+  async function setView(filters, sort = state.dataSorts[state.current], initial = false, revision = null, isCurrent = null) {
+    const token = ++viewToken;
+    const index = state.current;
+    const sourceId = state.sources[index].id;
+    busyView = true;
+    ++renderToken;
+    cancelAnimationFrame(raf);
+    try {
+      const result = filters.length ? await window.api.prepareDataView(index, filters, sort || null, revision) : null;
+      if (token !== viewToken || signal.aborted || state.current !== index) return;
+      if (isCurrent && !isCurrent()) throw new Error('La acción cambió antes de aplicar el filtro.');
+      state.dataFilters.set(sourceId, filters);
+      state.dataSorts[index] = sort;
+      viewId = result ? result.viewId : null;
+      visibleRowCount = result ? result.rowCount : state.sheets[index].rowCount;
+      cache.clear();
+      $('rows').replaceChildren();
+      $('viewport').scrollTop = 0;
+      $('spacer').style.height = Math.min(visibleRowCount * ROW_H, MAX_H) + 'px';
+      $('sumRows').lastElementChild.textContent = filters.length
+        ? `${visibleRowCount.toLocaleString()} de ${state.sheets[index].rowCount.toLocaleString()} filas`
+        : `${visibleRowCount.toLocaleString()} filas`;
+      toolbar.render();
+      queueMicrotask(flushDeferredRefresh);
+      renderHeaders();
+      busyView = false;
+      scheduleRender();
+    } catch (error) {
+      if (token !== viewToken || signal.aborted) return;
+      busyView = false;
+      if (initial) {
+        visibleRowCount = 0;
+        $('sumRows').lastElementChild.textContent = 'Filtro incompatible';
+        $('spacer').style.height = '0px';
+        $('rows').replaceChildren();
+      } else scheduleRender();
+      throw error;
+    }
   }
 
   function renderHeaders() {
@@ -303,15 +485,17 @@ function mountExcel(section) {
   }
 
   function scheduleRender() {
+    if (busyView) return;
     ++renderToken;
     cancelAnimationFrame(raf);
     raf = requestAnimationFrame(render);
   }
 
   async function getChunk(sheet, n, sort) {
-    const key = `${sheet}:${n}:${sort ? `${sort.column}:${sort.direction}` : 'original'}`;
+    const key = `${sheet}:${viewId || 'all'}:${n}:${sort ? `${sort.column}:${sort.direction}` : 'original'}`;
     if (!cache.has(key)) {
-      cache.set(key, window.api.getRows(sheet, n * CHUNK, CHUNK, sort || null));
+      cache.set(key, viewId === null ? window.api.getRows(sheet, n * CHUNK, CHUNK, sort || null)
+        : window.api.getDataViewRows(viewId, n * CHUNK, CHUNK));
       if (cache.size > 100) cache.delete(cache.keys().next().value);
     }
     const request = cache.get(key);
@@ -329,11 +513,11 @@ function mountExcel(section) {
     const sheet = state.sheets[sheetIndex];
     const sort = state.dataSorts[sheetIndex];
     const viewport = $('viewport');
-    const maxScroll = Math.max(1, Math.min(sheet.rowCount * ROW_H, MAX_H) - viewport.clientHeight);
-    const totalScroll = Math.max(1, sheet.rowCount * ROW_H - viewport.clientHeight);
+    const maxScroll = Math.max(1, Math.min(visibleRowCount * ROW_H, MAX_H) - viewport.clientHeight);
+    const totalScroll = Math.max(1, visibleRowCount * ROW_H - viewport.clientHeight);
     const virtualTop = viewport.scrollTop * (totalScroll / maxScroll);
     const first = Math.max(0, Math.floor(virtualTop / ROW_H) - BUFFER);
-    const last = Math.min(sheet.rowCount, Math.ceil((virtualTop + viewport.clientHeight) / ROW_H) + BUFFER);
+    const last = Math.min(visibleRowCount, Math.ceil((virtualTop + viewport.clientHeight) / ROW_H) + BUFFER);
     if (last <= first) { $('rows').replaceChildren(); return; }
 
     const chunks = [];
@@ -366,7 +550,9 @@ function mountExcel(section) {
   }
 
   return () => {
+    applyActionFilters = null;
     ++renderToken;
+    ++viewToken;
     cancelAnimationFrame(raf);
     controller.abort();
     cache.clear();
@@ -430,7 +616,7 @@ async function init() {
     showError(err.message);
   }
   if (state.sheets.length && activeSection === 'source') showSection('excel');
-  else if (['source', 'excel', 'logic', 'reports', 'typing'].includes(activeSection)) showSection(activeSection, true);
+  else if (['source', 'excel', 'logic', 'reports', 'typing', 'analysis'].includes(activeSection)) showSection(activeSection, true);
 }
 
 async function start() {
@@ -443,7 +629,7 @@ async function start() {
     showError(error.message);
   } finally {
     state.loading = false;
-    if (['source', 'excel', 'logic', 'reports', 'typing'].includes(activeSection)) showSection(activeSection, true);
+    if (['source', 'excel', 'logic', 'reports', 'typing', 'analysis'].includes(activeSection)) showSection(activeSection, true);
   }
 }
 start();

@@ -1,6 +1,6 @@
 const LogicModel = (() => {
   const FORMAT = 'mci-auditor-logic';
-  const VERSION = 2;
+  const VERSION = 3;
   const OPERATORS = ['=', '!=', '>', '<', '>=', '<=', '~'];
   const MEASURES = ['count', 'sum', 'average', 'min', 'max'];
   const JOINS = ['AND', 'OR'];
@@ -30,6 +30,17 @@ const LogicModel = (() => {
       typeof condition.value === 'string')) {
       throw new Error('Hay una condición inválida.');
     }
+    if (logic.analyses !== undefined && (!Array.isArray(logic.analyses) ||
+        !logic.analyses.every((analysis) => isObject(analysis) &&
+          typeof analysis.name === 'string' && !!analysis.name.trim() &&
+          ['bar', 'line', 'pie'].includes(analysis.type) &&
+          typeof analysis.sheet === 'string' && !!analysis.sheet &&
+          (analysis.group === null || (typeof analysis.group === 'string' && !!analysis.group)) &&
+          isObject(analysis.measure) && MEASURES.includes(analysis.measure.operation) &&
+          typeof analysis.measure.column === 'string' &&
+          (analysis.measure.operation === 'count' ? analysis.measure.column === '' : !!analysis.measure.column)))) {
+      throw new Error('Hay una configuración de análisis inválida.');
+    }
   }
 
   function validateNames(logics) {
@@ -58,6 +69,8 @@ const LogicModel = (() => {
       measures: logic.measures.map(({ operation, sheet, column }) => ({ operation, sheet, column })),
       conditions: logic.conditions.map(({ sheet, column, operator, value, join }) =>
         ({ sheet, column, operator, value, join })),
+      ...(logic.analyses === undefined ? {} : { analyses: logic.analyses.map(({ name, type, sheet, group, measure }) =>
+        ({ name, type, sheet, group, measure: { operation: measure.operation, column: measure.column } })) }),
     };
   }
 
@@ -135,7 +148,7 @@ const LogicModel = (() => {
       if (error instanceof SyntaxError) throw new Error('El archivo no contiene JSON válido.');
       throw error;
     }
-    if (!isObject(document) || document.format !== FORMAT || ![1, VERSION].includes(document.version)) {
+    if (!isObject(document) || document.format !== FORMAT || ![1, 2, VERSION].includes(document.version)) {
       throw new Error('Formato o versión de documento lógico no compatible.');
     }
     if (!['logic', 'document'].includes(document.kind) || !Array.isArray(document.logics)) {

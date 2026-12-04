@@ -91,7 +91,7 @@ app.on('browser-window-created', (_event, win) => {
         document.querySelector('.source-sheet-dialog button[type=submit]').click();
       })()`);
       await waitFor('!!document.querySelector("#sheetView")');
-      assert.equal(await evaluate('document.querySelector("#fileName").textContent'), 'datos.xlsx');
+      assert.equal(await evaluate('document.querySelector("#sourceInfo .source-detail").textContent'), 'datos.xlsx');
       assert.equal(app.getName(), 'Macrohive');
       assert.equal(win.getTitle(), 'Macrohive');
       assert.deepEqual(await evaluate('[...document.querySelectorAll("#tabs .tab")].map((tab) => tab.textContent)'),

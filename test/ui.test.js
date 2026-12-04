@@ -62,3 +62,15 @@ test('genera reportes por hoja mediante el worker y actualiza la lógica', async
 test('agrega, sustituye y actualiza fuentes mediante IPC', async () => {
   await runElectronFixture('multi-source-ipc-runner.cjs');
 });
+
+test('configura, importa y actualiza gráficas desde resúmenes', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'macrohive-analysis-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  await runElectronFixture('analysis-ipc-runner.cjs', { MACROHIVE_ANALYSIS_TEST_DIR: directory });
+});
+
+test('filtra la vista y programa refrescos API sin alterar reportes', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'macrohive-data-view-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  await runElectronFixture('data-view-ipc-runner.cjs', { MACROHIVE_DATA_VIEW_TEST_DIR: directory });
+});

@@ -10,9 +10,26 @@ App Electron (tema oscuro) que carga hasta cinco fuentes de datos desde archivos
 - **Persistencia**: las fuentes y sus datos se guardan con SQLite (`better-sqlite3`) en `TEMP/proyecto` por defecto, dentro de la raíz de la app (ignorado por Git). Se puede cambiar el directorio base con `MACROHIVE_PROJECT_DIR`. Al iniciar se recuperan los datos guardados; las API no se vuelven a consultar automáticamente. Authorization se guarda sin cifrar en SQLite. Los proyectos anteriores se migran sin eliminar hojas; si ya tenían más de cinco, se conservan y pueden sustituirse, pero no se pueden añadir más fuentes.
 - La **Vista de datos** solo muestra los datos del proyecto; el dataset permanece en memoria del worker para volver sin recargar.
 - En la vista de datos y el resumen de Reportes, selecciona un encabezado para ordenar de forma ascendente, descendente o volver al orden original. El ordenamiento abarca todas las filas, no solo las visibles, y no modifica los datos originales ni el detalle del reporte.
-- En Windows se usan los controles nativos de ventana en una barra superior personalizada. El campo de búsqueda es solo visual por ahora.
+- En Windows se usan los controles nativos de ventana en una barra superior personalizada. El campo superior permite ejecutar acciones.
 - En **Lógicas** se crean planos de agrupaciones, medidas y condiciones para las hojas del origen cargado. Se pueden importar o exportar individualmente o como documento; las lógicas viven en memoria durante la sesión.
 - **Reportes** aplica cada lógica a las fuentes cargadas y muestra filas, agrupaciones y medidas por fuente. Agregar, sustituir o actualizar fuentes conserva las lógicas.
+
+## Barra de acciones
+
+Escribe una acción y pulsa Enter:
+
+- `\fd` abre Origen de datos.
+- `\dv nombre de fuente` abre la pestaña indicada de Vista de datos.
+- `\logica nombre` abre una lógica existente; `\reporte nombre` abre su reporte.
+- `\filtrar fuente.columna operador valor` agrega el filtro a esa fuente y abre su Vista de datos. Por ejemplo: `\filtrar hoja1.año = 2026`. Los filtros se combinan con los ya existentes y no afectan reportes.
+
+Los nombres se buscan sin distinguir mayúsculas cuando no hay coincidencia exacta. Para referencias de filtro con puntos, operadores, comillas o barras invertidas, usa comillas JSON: `\filtrar "Hoja.1"."Año fiscal" >= 2026`. Se admiten espacios en nombres sin comillas; también puedes usar comillas para preservar espacios en el valor o `""` para filtrar un valor vacío. Las sugerencias incluyen comandos, fuentes, columnas y lógicas; usa las flechas y Enter, Tab o el ratón para completarlas. Los errores aparecen con un borde rojo y un aviso durante cinco segundos.
+
+## Uso de la Vista de datos
+
+La barra inferior identifica la fuente como **EXCEL** o **API**; pulsa el indicador para ver el archivo o la URL. La barra superior permite agregar filtros por columna con `=`, `!=`, `<=`, `>=`, `>`, `<` y `~`; todos deben cumplirse. El selector muestra los filtros y permite quitarlos individualmente o todos juntos. Se conservan por fuente durante la sesión y afectan solo a esta vista, no a los datos guardados, las lógicas, los reportes ni los análisis. El conteo indica filas visibles y totales; la numeración corresponde a la vista filtrada y ordenada.
+
+Para una API, **Refrescar API** consulta la configuración guardada. **Refresco programado** permite elegir entre 1 y 86400 segundos y detener la programación; el contador aparece junto al origen. La programación funciona al cambiar de sección y termina al cerrar o reabrir el proyecto. El siguiente intervalo comienza al terminar la petición anterior; si falla, se informa el error y se vuelve a intentar después del intervalo. Detenerla impide aplicar el resultado de una petición programada aún en curso. Como en cualquier actualización de API, se descarta el tipado de esa fuente; las demás fuentes y las lógicas se conservan. Si cambia una columna o el tipo y un filtro deja de ser válido, se informa el error y puede quitarse.
 
 ## Uso de Lógicas
 
@@ -67,6 +84,12 @@ En columnas Original, los literales se convierten a número o booleano (`true`/`
 Al ordenar, los números, booleanos y textos se comparan dentro de su tipo, en ese orden ascendente; los textos usan orden español y comparación numérica. Los valores vacíos quedan al final en ambas direcciones y los empates conservan su orden original.
 
 Las lógicas y grupos no se guardan automáticamente. Al agregar, sustituir o actualizar fuentes permanecen en memoria; si cambian las columnas, las referencias incompatibles se indican para corregirlas.
+
+## Uso de Análisis
+
+En **Análisis**, usa **Agregar análisis** para seleccionar una lógica, fuente, tipo de gráfica, categoría y medida. La vista previa muestra el resumen filtrado de la lógica; si hay varias agrupaciones, la etiqueta conserva también los demás valores de cada combinación. Sin agrupaciones se grafica el total. Hay gráficas de barras, líneas y pastel; cada tarjeta puede editarse o eliminarse y el selector de grupo filtra su visibilidad.
+
+Las gráficas usan hasta 500 combinaciones del resumen y requieren medidas numéricas no vacías; el pastel no admite valores negativos ni todos ceros. Los decimales se aproximan para dibujar, aunque la tabla muestra el valor original. Se informa si el resultado no puede graficarse. Los análisis se guardan con su lógica al exportarla y se recuperan al importarla; no incluyen datos, se recalculan con las fuentes actuales y no se guardan automáticamente. Si cambian las agrupaciones o medidas, edita los análisis afectados.
 
 ```
 npm install

@@ -39,7 +39,7 @@ test('detecta hojas o columnas incompatibles sin confundir espacios y puntos', (
 
 test('rechaza documentos y condiciones inválidos antes de importar', () => {
   assert.throws(() => model.parseDocument('{'), /JSON válido/);
-  assert.throws(() => model.parseDocument(JSON.stringify({ format: 'mci-auditor-logic', version: 3 })), /versión/);
+  assert.throws(() => model.parseDocument(JSON.stringify({ format: 'mci-auditor-logic', version: 4 })), /versión/);
   const logic = example();
   logic.conditions[0].join = 'XOR';
   assert.throws(() => model.parseDocument(JSON.stringify({
@@ -149,4 +149,27 @@ test('copia una lógica sin grupo conservando el orden mixto de la raíz', () =>
   assert.equal(copy.folderId, null);
   assert.deepEqual(model.siblings(project, null).map((item) => item.name), ['Resumen', 'Resumen (copia)', 'Grupo']);
   model.validateProject(project.logics, project.folders);
+});
+
+test('conserva análisis en documentos y copias sin guardar datos del reporte', () => {
+  const logic = { ...example(), id: 'a', folderId: null, order: 0,
+    analyses: [{ name: 'Ventas', type: 'bar', sheet: 'Inventario', group: null,
+      measure: { operation: 'sum', column: 'Cantidad total' }, rows: [[123]] }] };
+  const project = { folders: [], logics: [logic] };
+  for (const kind of ['logic', 'document']) {
+    const document = model.makeDocument(project.logics, kind, project.folders);
+    assert.equal(document.version, 3);
+    assert.equal(document.logics[0].analyses[0].rows, undefined);
+    const restored = model.parseDocument(JSON.stringify(document));
+    assert.deepEqual(restored.logics[0].analyses[0].measure, { operation: 'sum', column: 'Cantidad total' });
+  }
+  const copy = model.copyLogic(project, logic);
+  copy.analyses[0].measure.column = 'Otra';
+  assert.equal(logic.analyses[0].measure.column, 'Cantidad total');
+  const invalid = structuredClone(logic);
+  invalid.analyses[0].type = 'unknown';
+  assert.throws(() => model.makeDocument([invalid], 'logic'), /análisis inválida/);
+  const old = model.makeDocument([example()], 'logic');
+  old.version = 2;
+  assert.equal(model.parseDocument(JSON.stringify(old)).logics[0].name, 'Resumen');
 });

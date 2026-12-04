@@ -38,7 +38,7 @@ async function readLimited(res) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-async function request(config) {
+async function request(config, signal = null) {
   const cfg = normalizeConfig(config);
   const headers = { Accept: 'application/json' };
   if (cfg.auth) headers.Authorization = cfg.auth;
@@ -50,7 +50,7 @@ async function request(config) {
       method: cfg.method,
       headers,
       body: cfg.bodyEnabled && cfg.body.trim() ? cfg.body : undefined,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (err) {
     const timeout = err.name === 'TimeoutError' || err.name === 'AbortError';
@@ -114,9 +114,9 @@ function toSheet(text, dataPath) {
   return { name: 'API', headers, rows };
 }
 
-async function fetchApiSheet(config) {
+async function fetchApiSheet(config, signal = null) {
   const cfg = normalizeConfig(config);
-  const res = await request(cfg);
+  const res = await request(cfg, signal);
   if (!res.ok) throw new ApiSourceError(`La API respondió con estado ${res.status}.`);
   return toSheet(res.text, cfg.dataPath);
 }

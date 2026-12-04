@@ -22,8 +22,11 @@
       <button id="menu-new-source" type="button" role="menuitem">Nuevo origen de datos</button>
     </div>
     <div id="searchbox">
-      <input id="search" type="text" aria-label="Búsqueda" placeholder="Buscar o ejecutar una función…" autocomplete="off" />
+      <input id="search" type="text" role="combobox" aria-label="Barra de acciones" aria-autocomplete="list"
+        aria-controls="action-suggestions" aria-expanded="false" placeholder="Ejecutar una acción con \…" autocomplete="off" />
+      <div id="action-suggestions" role="listbox" aria-label="Sugerencias de acciones" hidden></div>
     </div>
+    <div id="action-notice" role="alert" hidden></div>
   </header>
   <div class="workspace">
     <nav id="sidebar" aria-label="Secciones">
@@ -59,9 +62,12 @@
     </div>
   </div>
   <script src="logic-model.js"></script>
+  <script src="action-bar.js"></script>
   <script src="typing-view.js"></script>
   <script src="logic-view.js"></script>
   <script src="report-view.js"></script>
+  <script src="analysis-view.js"></script>
+  <script src="data-toolbar.js"></script>
   <script src="source-view.js"></script>
   <script src="settings-view.js"></script>
   <script src="renderer.js"></script>
