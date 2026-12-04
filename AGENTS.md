@@ -17,10 +17,10 @@ virtualizada.
 - Para cambios en Excel o API, mantén sincronizados la vista de origen, la
   validación y transformación del worker, los canales IPC, la persistencia y
   `test/source.test.js` o `test/parser.test.js`, según corresponda.
-- El worker ejecuta el procesamiento y conserva en memoria las hojas para las
-  consultas. SQLite persiste el origen y el dataset; abrir el proyecto restaura
-  lo guardado, y cargar un origen nuevo reemplaza el dataset completo en una
-  transacción. No asumas que una API se vuelve a consultar al iniciar.
+- El worker ejecuta el procesamiento y conserva en memoria las fuentes para las
+  consultas. SQLite las persiste individualmente; agregar o sustituir fuentes
+  es transaccional y conserva las demás. No asumas que una API se vuelve a
+  consultar al iniciar.
 - Mantén este documento alineado con los cambios de arquitectura, rutas,
   contratos, límites y comandos. Usa el README principal para la introducción
   y las instrucciones de uso; este archivo contiene el contexto de desarrollo
@@ -102,21 +102,21 @@ privilegiadas mediante el puente de `preload.js`, no importando módulos de Node
 
 1. Al iniciar, `renderer.js` llama a `openProject()`. `main.js` abre el proceso
    auxiliar y este abre SQLite en `TEMP/proyecto` (o en
-   `MACROHIVE_PROJECT_DIR` si está definida), recupera el origen y las hojas.
+   `MACROHIVE_PROJECT_DIR` si está definida), recupera las fuentes y sus datos.
    Si no hay datos, se muestra Origen de datos; si hay, Vista de datos.
 2. Para Excel, el usuario elige un `.xlsx` con el diálogo o lo arrastra a la
    ventana. `pickFile()` o `pathForFile(file)` obtiene la ruta y
-   `loadExcel(filePath)` envía `excel:load`. El principal comprueba la extensión.
-   El worker usa `parseExcel` y el lector streaming de ExcelJS, pero acumula las
-   filas procesadas en memoria; el streaming no implica memoria constante.
+   `listExcelSheets(filePath)` lista las hojas y el usuario selecciona las que
+   desea cargar. `loadExcel(filePath, sheetNames, replaceId)` envía `excel:load`.
+   ExcelJS lee el libro en memoria tanto para listar como para importar.
 3. Para API, `source-view.js` permite configurar URL, método, Authorization,
    body opcional y ruta de datos. **Tests** llama a `testApi()` y comprueba la
    respuesta sin persistirla; **Cargar datos** llama a `loadApi()`. El worker
    ejecuta la petición y convierte la ruta seleccionada en una hoja.
-4. Después de una carga válida, el worker reemplaza el origen y el dataset
-   completos en una transacción SQLite y vuelve a hidratarlos desde el proyecto.
-   Los datos y la configuración del origen quedan guardados para el siguiente
-   inicio; una carga posterior de API no vuelve a ejecutarse automáticamente.
+4. Después de una carga válida, el worker agrega las fuentes seleccionadas o
+   reemplaza una fuente en una transacción SQLite y vuelve a hidratar el proyecto.
+   **Actualizar** vuelve a consultar una API usando la configuración guardada.
+   Las API no se ejecutan automáticamente al iniciar.
    El progreso y la respuesta se correlacionan con un `id` de solicitud.
 5. El principal devuelve al renderer los metadatos de las hojas. Al seleccionar
    una hoja o desplazarse, el renderer solicita bloques mediante `getRows`; el
@@ -127,6 +127,10 @@ privilegiadas mediante el puente de `preload.js`, no importando módulos de Node
 
 - **Excel:** solo se aceptan archivos `.xlsx`. Las reglas de encabezados,
   fórmulas, celdas y filas están detalladas en [Reglas del parser](#reglas-del-parser).
+- Se permiten hasta cinco fuentes: cada hoja Excel seleccionada o cada API cuenta
+  como una. Los nombres de pestaña nuevos se hacen únicos; al sustituir o
+  actualizar se mantiene el nombre de la fuente. Los proyectos anteriores con
+  más de cinco hojas se conservan, pero no permiten agregar fuentes adicionales.
 - **API:** se admiten URL HTTP/HTTPS y métodos GET, POST, PUT, PATCH y DELETE.
   Authorization se envía como header; el body es opcional, se envía con
   `Content-Type: application/json` cuando está habilitado y no vacío, y no se
@@ -137,17 +141,18 @@ privilegiadas mediante el puente de `preload.js`, no importando módulos de Node
   `resultado.items`). Una ruta vacía selecciona la raíz. **Tests** detecta
   arreglos candidatos hasta cuatro niveles de propiedades y reporta la cantidad
   de registros; no guarda los datos.
-- La hoja API se llama `API`. Sus encabezados son la unión de las claves de los
+- La hoja API se llama `API` o recibe un sufijo para evitar duplicados. Sus encabezados son la unión de las claves de los
   objetos; los valores `null` o ausentes se convierten en celdas vacías y los
   valores que sean objetos o arreglos se serializan como texto JSON.
-- SQLite conserva tanto el origen/configuración como las hojas y filas. La
+- SQLite conserva cada origen/configuración junto a su hoja y filas. La
   configuración de API, incluido el valor de Authorization, se guarda tal cual;
   la carga inicial posterior lee el dataset persistido, no repite la petición.
 
 La barra lateral mantiene una sola sección montada: Origen de datos, Tipado de
 datos, Vista de datos, Lógicas, Reportes, Configuración o Análisis. Análisis es
 un ejemplo y el campo superior aún
-no ejecuta búsquedas. El menú junto al título muestra acciones pendientes, deshabilitadas.
+no ejecuta búsquedas. El menú junto al título permite abrir Origen de datos;
+las demás acciones están pendientes y deshabilitadas.
 Al salir de la vista de datos se desmonta su DOM, se retiran sus escuchadores, se cancela
 el renderizado programado y se invalida cualquier respuesta pendiente; además,
 se vacía la caché de bloques del renderer. Se conserva el dataset en el worker,
@@ -178,8 +183,8 @@ para Original o `text`, `number`, `date` y `boolean` para tipos explícitos.
 Un valor SQL `NULL` significa que todas las columnas están en Original. El worker
 conserva los datos originales y materializa las conversiones; antes de persistir
 una indicación valida la columna completa y verifica la revisión del dataset.
-Reemplazar el origen descarta el tipado; cambiarlo invalida el reporte y los
-órdenes en caché.
+Sustituir o actualizar una fuente descarta solo su tipado; cambiar tipos o
+fuentes invalida el reporte y los órdenes en caché.
 
 Importar y exportar usa JSON versionado con todas las hojas y columnas. Al
 importar se exige correspondencia exacta de nombres, sin importar el orden, y
@@ -215,7 +220,10 @@ separado los nombres exactos de hoja y columna; la interfaz los representa como
 `["Hoja"]["Columna"]`, escapando comillas y caracteres especiales. Las
 agrupaciones indican columnas para valores únicos; las medidas disponibles son
 conteo por hoja, suma, promedio, mínimo y máximo. Las condiciones usan `=`,
-`!=`, `>`, `<`, `>=` o `<=`; la primera inicia la expresión y las restantes
+`!=`, `>`, `<`, `>=`, `<=` o `~`; este último divide el literal por espacios,
+ignora espacios repetidos y exige que cada término no vacío aparezca como
+subcadena de la representación textual del valor, sin distinguir mayúsculas.
+La primera condición inicia la expresión y las restantes
 se unen con Y/O. Y tiene precedencia sobre O. El valor se conserva literalmente
 como texto, sin evaluación ni conversión de tipos en esta etapa.
 
@@ -289,10 +297,8 @@ Ejemplo de una lógica exportada:
 La compatibilidad comprueba nombres exactos de hojas y columnas contra los
 metadatos cargados. Las referencias faltantes se indican, pero no se descarta
 la lógica: puede exportarse o corregirse. La comprobación no valida tipos,
-valores ni la forma de combinar hojas. Al cambiar de origen con lógicas o grupos
-se ofrece guardar todo el documento o descartarlo; cancelar el diálogo o el guardado conserva el
-origen y las lógicas actuales. Si se continúa, las lógicas se limpian antes de
-cargar el nuevo origen, incluso si la carga falla. Una carga inicial permite
+valores ni la forma de combinar hojas. Al agregar, sustituir o actualizar fuentes
+se conservan las lógicas y se vuelven a comprobar sus referencias. Una carga inicial permite
 importar primero un documento lógico y comprobarlo cuando se cargan los datos.
 
 ### Reportes
@@ -314,6 +320,9 @@ filtros. Sin grupos ni medidas indica que no hay datos que resumir.
 Los encabezados de Resumen alternan orden ascendente, descendente y original.
 El orden se aplica a todas las combinaciones antes de paginarlas, se conserva por
 hoja al cambiar entre Resumen y Detalle y se reinicia al regenerar el reporte.
+El botón **Totales**, apagado inicialmente, agrega al final una fila de total
+general en resúmenes agrupados con medidas; solo las columnas de medidas llevan
+valores y estos proceden de las filas filtradas. No cambia resúmenes sin grupos.
 Detalle no se reordena.
 
 En Detalle, los grupos siguen el orden de la lógica y la primera aparición de
@@ -327,7 +336,9 @@ compatibles. Los vacíos se agrupan juntos.
 En columnas Original, los literales se convierten a número o booleano (`true`/`false`,
 sin distinguir mayúsculas ni espacios exteriores) según el tipo de la celda;
 una conversión inválida no coincide. Los demás valores se comparan como texto,
-respetando mayúsculas. Vacío es igual al literal vacío, distinto de un literal
+respetando mayúsculas. El operador `~` busca todos los términos del literal como
+subcadenas, sin distinguir mayúsculas y convirtiendo valores tipados a texto.
+Vacío es igual al literal vacío, distinto de un literal
 no vacío y no participa en comparaciones de orden. Las fechas convertidas a ISO
 por el parser se comparan como texto en modo Original. En columnas tipadas se
 usan las reglas del tipo explícito; un literal incompatible causa un error al
@@ -337,8 +348,8 @@ El worker conserva el resultado y la interfaz solicita bloques de hasta 200
 entradas para cualquiera de las vistas; ambas se renderizan virtualmente. Se
 visualiza una hoja a la vez en una cuadrícula que ocupa el espacio disponible,
 sin un segundo desplazamiento vertical en el contenedor. Cambiar de
-sección descarta las respuestas tardías; volver recalcula. Cargar otro origen
-invalida el resultado y sigue el flujo de reemplazo de lógicas descrito arriba.
+sección descarta las respuestas tardías; volver recalcula. Cambiar una fuente
+invalida el resultado y conserva las lógicas.
 El botón Exportar abre un modal con una opción por lógica: Excluir, Resumen,
 Detalle o Ambos. Muestra el grupo y el número de hojas de origen referenciadas;
 las lógicas sin referencias no se pueden seleccionar. Comienza sin selección
@@ -346,7 +357,9 @@ y admite de una a diez hojas de Excel, contando cada modalidad por hoja de
 origen y Ambos como dos. El diálogo nativo elige carpeta y archivo. El worker
 calcula por separado las lógicas seleccionadas y valida todas antes de guardar;
 el resultado de cada hoja de origen se exporta por separado. Resumen respeta
-el orden aplicado a la lógica visible y usa el orden original en las demás.
+el orden aplicado a la lógica visible y usa el orden original en las demás; la
+opción **Totales** activa incluye la fila de total general en el Resumen de la
+lógica visible. Las demás lógicas no reciben esa opción.
 Detalle incluye solo las columnas originales y las filas filtradas en el orden
 del origen, sin grupos, medidas ni total, y sin cambiar la expansión. Los
 nombres de las hojas identifican la lógica y el origen cuando el espacio lo
@@ -363,10 +376,12 @@ tipados se guardan como números de Excel y pueden perder precisión.
 | --- | --- |
 | `pickFile()` / `excel:pick` | Abre el diálogo nativo; devuelve una ruta o `null` si se cancela. |
 | `pathForFile(file)` | Obtiene en preload la ruta de un archivo arrastrado mediante `webUtils`. |
-| `loadExcel(filePath)` / `excel:load` | Carga y persiste un `.xlsx`; devuelve `{ ok: true, sheets, source }` o `{ ok: false, validation, message }`. Cada hoja de `sheets` tiene `{ name, headers, rowCount, columnTypes }`. |
-| `loadApi(config)` / `api:load` | Carga y persiste la API configurada; devuelve `{ ok: true, sheets, source }` o `{ ok: false, validation, message }`. |
+| `listExcelSheets(filePath)` / `excel:sheets` | Devuelve los nombres de hojas del libro para su selección. |
+| `loadExcel(filePath, sheetNames, replaceId)` / `excel:load` | Agrega las hojas seleccionadas o sustituye una fuente Excel; devuelve `{ ok: true, sheets, sources }` o `{ ok: false, validation, message }`. Cada hoja tiene `{ name, headers, rowCount, columnTypes }`. |
+| `loadApi(config)` / `api:load` | Agrega la API configurada; devuelve `{ ok: true, sheets, sources }` o `{ ok: false, validation, message }`. |
+| `refreshApi(sourceId)` / `api:refresh` | Vuelve a consultar la API guardada y sustituye solo esa fuente. Devuelve el mismo resultado que `loadApi`. |
 | `testApi(config)` / `api:test` | Prueba la petición sin guardar el dataset; devuelve estado, duración, columnas/registros y candidatas, o un error. |
-| `openProject()` / `project:open` | Abre o crea la base SQLite del proyecto y devuelve `{ ok: true, sheets, source }` para restaurar el dataset persistido. |
+| `openProject()` / `project:open` | Abre o crea la base SQLite y devuelve `{ ok: true, sheets, sources }`. Cada fuente incluye `id`, `type`, `config`, `loadedAt`, `name` y `rowCount`, alineada con `sheets`. |
 | `getSettings()` / `settings:get` | Devuelve la configuración de aplicación cargada al iniciar. |
 | `setAccentColor(color)` / `settings:set-accent` | Valida un color hexadecimal `#rrggbb`, lo guarda y devuelve la configuración actualizada. |
 | `onProgress(callback)` / `excel:progress` | Entrega objetos `{ sheet, rows }`; la notificación final de cada hoja también contiene `done: true`. |
@@ -377,18 +392,18 @@ tipados se guardan como números de Excel y pueden perder precisión.
 | `exportTyping()` / `typing:export` | Exporta el tipado actual mediante un diálogo nativo; devuelve `true` si guardó o `false` si se canceló. |
 | `createReport(logic)` / `report:create` | Valida y calcula el reporte; devuelve `{ reportId, sheets }` con metadatos, medidas y conteos por hoja. |
 | `getReportEntries(reportId, sheet, start, count)` / `report:entries` | Devuelve hasta 200 grupos o filas visibles de una hoja; rechaza reportes obsoletos. |
-| `getReportSummary(reportId, sheet, start, count, sort)` / `report:summary` | Devuelve hasta 200 combinaciones de valores agrupados y sus medidas, con orden opcional `{ column, direction }`; rechaza reportes obsoletos. |
+| `getReportSummary(reportId, sheet, start, count, sort, includeTotals)` / `report:summary` | Devuelve hasta 200 combinaciones de valores agrupados y sus medidas, con orden opcional `{ column, direction }`; `includeTotals` agrega la fila de total general al final cuando hay grupos y medidas; rechaza reportes obsoletos. |
 | `toggleReportGroup(reportId, sheet, groupId)` / `report:toggle` | Expande o contrae un grupo y devuelve el nuevo número de entradas visibles. |
-| `exportReport(reportId, selections)` / `report:export` | Solicita destino `.xlsx` y exporta selecciones `{ logic, mode, sorts }`; devuelve `true` si guardó o `false` si se canceló. `mode` es `summary`, `detail` o `both`; `sorts` contiene `{ sheet, sort }` por índice de hoja para el resumen. Rechaza reportes obsoletos y selecciones inválidas. |
+| `exportReport(reportId, selections)` / `report:export` | Solicita destino `.xlsx` y exporta selecciones `{ logic, mode, sorts, includeTotals }`; devuelve `true` si guardó o `false` si se canceló. `mode` es `summary`, `detail` o `both`; `sorts` contiene `{ sheet, sort }` por índice de hoja para el resumen e `includeTotals` controla la fila general en el Resumen de la lógica visible. Rechaza reportes obsoletos y selecciones inválidas. |
 | `importLogics()` / `logic:import` | Diálogo nativo y lectura UTF-8 de JSON; devuelve texto o `null` si se cancela. |
 | `exportLogics(text)` / `logic:export` | Diálogo nativo y escritura UTF-8; devuelve `true` si guardó o `false` si se canceló. |
-| `confirmLogicReplacement()` / `logic:confirm-replace` | Devuelve `save`, `discard` o `cancel` antes de reemplazar un origen con lógicas. |
+| `confirmLogicReplacement()` / `logic:confirm-replace` | Canal heredado para confirmar reemplazo de lógicas; el flujo de fuentes ya no lo usa. |
 
-Entre `main.js` y `worker.js`, las solicitudes `project-open`, `load`,
-`load-api`, `test-api`, `rows`, `typing-profile`, `typing-apply`,
+Entre `main.js` y `worker.js`, las solicitudes `project-open`, `excel-sheets`, `load`,
+`load-api`, `refresh-api`, `test-api`, `rows`, `typing-profile`, `typing-apply`,
 `typing-import`, `typing-export`, `report`, `report-entries`, `report-summary` y
 `report-toggle` y `report-export` llevan un `id`. El worker responde con el mismo `id` y un tipo
-`progress`, `loaded`, `tested`, `rows`, `report`, `report-entries`,
+`progress`, `loaded`, `excel-sheets`, `tested`, `rows`, `report`, `report-entries`,
 `report-summary`, `report-toggle`, `typing-profile`, `typing-applied`,
 `typing-export`, `report-export` o `error`. Los errores incluyen `message` y
 la marca `validation`; si el proceso auxiliar termina, el principal rechaza
@@ -399,8 +414,9 @@ sus filas para consultas posteriores.
 
 La base se abre en `TEMP/proyecto`, junto a la raíz de la aplicación (al
 empaquetar, junto al ejecutable); `MACROHIVE_PROJECT_DIR` permite indicar otro
-directorio base. Al guardar un origen nuevo, se reemplazan en una transacción
-el origen, las hojas y las filas anteriores. La tabla de origen conserva tipo,
+directorio base. La migración del esquema anterior asigna un origen a cada hoja
+existente sin descartar datos ni tipados. Las operaciones de carga y sustitución
+son transaccionales y conservan las demás fuentes. La tabla `sources` conserva tipo,
 configuración y fecha de carga. Para API, esto incluye Authorization sin
 cifrado; la restauración de inicio lee SQLite y no vuelve a solicitar la API.
 
@@ -409,7 +425,8 @@ cifrado; la restauración de inicio lee SQLite y no vuelve a solicitar la API.
 - La primera fila debe existir y contener encabezados de texto no vacíos;
   se eliminan espacios en los extremos y se rechazan duplicados sin distinguir
   mayúsculas de minúsculas. Se descartan celdas vacías al final de la cabecera.
-- Se rechazan fórmulas, tanto en encabezados como en datos. No se aceptan hojas
+- Las fórmulas se importan por su resultado guardado; no se recalculan. Sin
+  resultado guardado se tratan como vacías. No se aceptan hojas seleccionadas
   vacías ni libros sin hojas.
 - Las filas de datos se ajustan al número de encabezados; se omiten filas sin
   datos dentro de esas columnas. El parser convierte fechas a ISO, texto

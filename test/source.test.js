@@ -47,6 +47,59 @@ test('persiste tipos sin modificar filas y los descarta al sustituir el origen',
   db.close();
 });
 
+test('agrega hasta cinco fuentes y sustituye una sin alterar las demás', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mci-multi-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  let db = Db.openProject(dir);
+  const make = (name, type = 'excel') => ({
+    sheet: { name, headers: ['valor'], rows: [[name]] },
+    source: { type, config: type === 'api' ? { url: 'http://example.test' } : { fileName: 'datos.xlsx', sheetName: name } },
+  });
+  Db.saveSources(db, [make('Hoja'), make('Hoja'), make('API', 'api')]);
+  assert.deepEqual(Db.getSources(db).map((source) => source.name), ['Hoja', 'Hoja (2)', 'API']);
+  Db.saveColumnTypes(db, 1, ['text']);
+  const first = Db.getSources(db)[0];
+  const api = Db.getSources(db)[2];
+  Db.saveSources(db, [make('Nueva')], first.id);
+  Db.saveSources(db, [make('API nueva', 'api')], api.id);
+  assert.deepEqual(Db.loadDataset(db).map((sheet) => sheet.name), ['Hoja', 'Hoja (2)', 'API']);
+  assert.deepEqual(Db.loadDataset(db)[1].columnTypes, ['text']);
+  assert.deepEqual(Db.loadDataset(db)[0].rows, [['Nueva']]);
+  assert.deepEqual(Db.loadDataset(db)[2].rows, [['API nueva']]);
+  Db.saveSources(db, [make('Cuatro'), make('Cinco')]);
+  assert.throws(() => Db.saveSources(db, [make('Seis')]), /5 fuentes/);
+  assert.throws(() => Db.saveSources(db, [make('X'), make('Y')], first.id), /sustituir/);
+  assert.throws(() => Db.saveSources(db, [make('X', 'api')], first.id), /sustituir/);
+  db.close();
+  db = Db.openProject(dir);
+  assert.equal(Db.getSources(db).length, 5);
+  assert.deepEqual(Db.loadDataset(db)[1].columnTypes, ['text']);
+  db.close();
+});
+
+test('migra fuentes antiguas sin perder hojas, tipos ni datos', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mci-migrate-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const Database = require('better-sqlite3');
+  let db = new Database(path.join(dir, 'proyecto'));
+  db.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+    INSERT INTO meta VALUES ('schema_version', '1');
+    CREATE TABLE source (id INTEGER PRIMARY KEY, type TEXT, config TEXT, loaded_at TEXT);
+    INSERT INTO source VALUES (1, 'excel', '{"fileName":"anterior.xlsx"}', '2025-01-01T00:00:00.000Z');
+    CREATE TABLE sheets (id INTEGER PRIMARY KEY, position INTEGER, name TEXT, headers TEXT, column_types TEXT, row_count INTEGER);
+    INSERT INTO sheets VALUES (1, 0, 'Ventas', '["Importe"]', '["number"]', 1);
+    CREATE TABLE rows (sheet_id INTEGER, idx INTEGER, data TEXT, PRIMARY KEY (sheet_id, idx)) WITHOUT ROWID;
+    INSERT INTO rows VALUES (1, 0, '["12"]');`);
+  db.close();
+  db = Db.openProject(dir);
+  assert.equal(Db.getSources(db)[0].config.fileName, 'anterior.xlsx');
+  assert.deepEqual(Db.loadDataset(db), [{ name: 'Ventas', headers: ['Importe'], rows: [['12']], columnTypes: ['number'] }]);
+  db.close();
+  db = Db.openProject(dir);
+  assert.equal(Db.getSources(db).length, 1);
+  db.close();
+});
+
 function serve(handler) {
   return new Promise((resolve) => {
     const server = http.createServer(handler).listen(0, '127.0.0.1', () =>

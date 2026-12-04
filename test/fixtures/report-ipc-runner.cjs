@@ -73,17 +73,29 @@ app.on('browser-window-created', (_event, win) => {
         document.querySelector('[data-action="import"]').click();
       })()`);
       await waitFor('document.querySelectorAll(".logic-list-item").length === 1');
+      assert.match(await evaluate('document.querySelector(".logic-compatibility").textContent'), /fuente de datos actual/);
       await evaluate('document.querySelector(\'[data-section="reports"]\').click()');
       await evaluate('document.querySelector(\'[data-action="select-report"]\').click()');
-      assert.match(await evaluate('document.querySelector(".report-content").textContent'), /Abre un Excel/);
+      await waitFor('document.querySelector(".report-content").textContent.includes("Abre una fuente de datos")');
+      assert.match(await evaluate('document.querySelector(".report-content").textContent'), /Abre una fuente de datos/);
       await evaluate('document.querySelector(\'[data-section="source"]\').click()');
+      await waitFor('!document.querySelector("#pick").disabled');
       await evaluate('document.querySelector("#pick").click()');
+      await waitFor('!!document.querySelector(".source-sheet-dialog[open]") || !document.querySelector("#error").hidden');
+      assert.equal(await evaluate('document.querySelector("#error").hidden'), true,
+        await evaluate('document.querySelector("#errorMsg").textContent'));
+      await evaluate(`(() => {
+        const checks = [...document.querySelectorAll('.source-sheet-list input')];
+        checks.slice(0, 5).forEach((input) => { input.checked = true; });
+        checks[0].dispatchEvent(new Event('change', { bubbles: true }));
+        document.querySelector('.source-sheet-dialog button[type=submit]').click();
+      })()`);
       await waitFor('!!document.querySelector("#sheetView")');
       assert.equal(await evaluate('document.querySelector("#fileName").textContent'), 'datos.xlsx');
       assert.equal(app.getName(), 'Macrohive');
       assert.equal(win.getTitle(), 'Macrohive');
       assert.deepEqual(await evaluate('[...document.querySelectorAll("#tabs .tab")].map((tab) => tab.textContent)'),
-        ['Datos', 'Otra', 'Escala', 'Extra 1', 'Extra 2', 'Extra 3', 'Extra 4']);
+        ['Datos', 'Otra', 'Escala', 'Extra 1', 'Extra 2']);
       const staleReport = await evaluate(`window.api.createReport(${JSON.stringify(logic)})`);
       await evaluate('document.querySelector(\'[data-section="typing"]\').click()');
       await waitFor('document.querySelectorAll(".typing-table tbody tr").length === 2');
@@ -132,7 +144,7 @@ app.on('browser-window-created', (_event, win) => {
       await waitFor('document.querySelector(".typing-status").textContent === "Tipado exportado."');
       const savedTypes = JSON.parse(fs.readFileSync(typingFile, 'utf8'));
       assert.equal(savedTypes.format, 'macrohive-column-types');
-      assert.equal(savedTypes.sheets.length, 7);
+      assert.equal(savedTypes.sheets.length, 5);
       assert.equal(savedTypes.sheets[0].columns[1].type, 'number');
       await evaluate('document.querySelector(".typing-reset").click()');
       await waitFor('!document.querySelector(".typing-reset")');
@@ -205,7 +217,10 @@ app.on('browser-window-created', (_event, win) => {
       await waitFor('document.querySelector(".report-sheet h2").textContent === "Otra" && document.querySelectorAll(".report-rows .row").length === 1');
       assert.match(await evaluate('document.querySelector(".report-rows").textContent'), /sí/);
       await evaluate('document.querySelector(\'[data-section="logic"]\').click()');
+      assert.match(await evaluate('document.querySelector(".logic-compatibility").textContent'),
+        /Referencias compatibles con la fuente de datos actual/);
       await evaluate('document.querySelector(\'[data-action="edit-conditions"][data-index="0"]\').click()');
+      assert.equal(await evaluate('!!document.querySelector(\'#logic-dialog [data-field="operator"] option[value="~"]\')'), true);
       await evaluate(`(() => {
         const value = document.querySelector('#logic-dialog [data-field="value"]');
         value.value = '20'; value.dispatchEvent(new Event('input', { bubbles: true }));
@@ -248,6 +263,11 @@ app.on('browser-window-created', (_event, win) => {
       await evaluate('document.querySelector(\'[data-view="summary"]\').click()');
       await waitFor('document.querySelector(".report-rows .row")?.firstElementChild.textContent === "A"');
       assert.equal(await evaluate('document.querySelector(\'.report-head [data-sort-column="2"]\').parentElement.getAttribute("aria-sort")'), 'descending');
+      assert.equal(await evaluate('document.querySelector(\'[data-action="toggle-totals"]\').getAttribute("aria-pressed")'), 'false');
+      await evaluate('document.querySelector(\'[data-action="toggle-totals"]\').click()');
+      await waitFor('document.querySelectorAll(".report-rows .row").length === 3');
+      assert.deepEqual(await evaluate('[...document.querySelector(".report-rows .row:last-child").children].map((cell) => cell.textContent)'),
+        ['Total general', '3', '35']);
       await evaluate('document.querySelector(\'[data-action="export-report"]\').click()');
       assert.equal(await evaluate('document.querySelector(".report-export-dialog button[type=submit]").disabled'), true);
       assert.deepEqual(await evaluate('[...document.querySelectorAll(".report-export-choice")].map(x => x.value)'), ['exclude']);
@@ -276,7 +296,8 @@ app.on('browser-window-created', (_event, win) => {
       await exported.xlsx.readFile(reportFile);
       assert.deepEqual(exported.worksheets.map((sheet) => sheet.name),
         ['Ventas - Datos - Resumen', 'Ventas - Datos - Detalle', 'Ventas - Otra - Resumen', 'Ventas - Otra - Detalle']);
-      assert.deepEqual(exported.worksheets[0].getColumn(1).values.slice(2), ['A', 'B']);
+      assert.deepEqual(exported.worksheets[0].getColumn(1).values.slice(2), ['A', 'B', 'Total general']);
+      assert.deepEqual(exported.worksheets[0].getRow(4).values.slice(1), ['Total general', 3, 35]);
       assert.deepEqual(exported.worksheets[1].getSheetValues().slice(1).map((row) => row.slice(1)),
         [['Categoría', 'Importe'], ['A', 10], ['A', 20], ['B', 5]]);
       assert.match(exported.worksheets[2].getCell('A1').value, /no tiene agrupaciones ni medidas/);

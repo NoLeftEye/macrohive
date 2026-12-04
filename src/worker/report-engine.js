@@ -11,6 +11,13 @@ function matches(value, condition) {
     if (operator === '!=') return literal !== '';
     return false;
   }
+  if (operator === '~') {
+    const terms = literal.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!terms.length) return false;
+    const content = String(value && typeof value === 'object' && 'value' in value ? value.value : value)
+      .toLowerCase();
+    return terms.every((term) => content.includes(term));
+  }
   if (condition.columnType === 'number' || condition.columnType === 'date') {
     if (literal === '') return false;
     const comparison = condition.columnType === 'number'
@@ -80,9 +87,9 @@ function satisfies(row, conditions) {
 
 function createReport(logic, sheets) {
   LogicModel.makeDocument([logic], 'logic');
-  if (!Array.isArray(sheets)) throw new Error('Abre un Excel antes de generar el reporte.');
+  if (!Array.isArray(sheets)) throw new Error('Abre una fuente de datos antes de generar el reporte.');
   const problems = LogicModel.incompatibilities(logic, sheets);
-  if (problems.length) throw new Error('La lógica es incompatible con el Excel actual: ' + problems.join(' '));
+  if (problems.length) throw new Error('La lógica es incompatible con la fuente de datos actual: ' + problems.join(' '));
   const referenced = new Set([...logic.groups, ...logic.measures, ...logic.conditions].map((item) => item.sheet));
   if (!referenced.size) throw new Error('Configura al menos una referencia a una hoja en la lógica.');
 
@@ -94,7 +101,7 @@ function createReport(logic, sheets) {
         const index = sheet.headers.indexOf(item.column);
         const columnType = sheet.columnTypes && sheet.columnTypes[index];
         let parsed;
-        if (item.value !== '' && ['number', 'date', 'boolean'].includes(columnType)) {
+        if (item.operator !== '~' && item.value !== '' && ['number', 'date', 'boolean'].includes(columnType)) {
           const booleanText = item.value.trim().toLowerCase();
           parsed = columnType === 'boolean' && ['true', 'false'].includes(booleanText)
             ? booleanText === 'true' : Typing.convert(item.value, columnType);
@@ -231,8 +238,17 @@ function validateRange(report, start, count) {
   }
 }
 
-function getSummaryEntries(report, start, count, sort = null) {
+function totalSummaryEntry(report) {
+  const groups = report.groups.map((_, index) => index === 0 ? 'Total general' : null);
+  return { values: [...groups, ...report.values(report.root)], type: 'total' };
+}
+
+function getSummaryEntries(report, start, count, sort = null, includeTotals = false) {
   validateRange(report, start, count);
+  if (typeof includeTotals !== 'boolean') throw new Error('La opción de totales del resumen no es válida.');
+  const hasTotal = includeTotals && report.groups.length > 0 && report.measures.length > 0;
+  const summaryCount = report.root.summaryCount;
+  const end = start + count;
   if (sort != null) {
     if (!Number.isSafeInteger(sort.column) || sort.column < 0 ||
         sort.column >= report.groups.length + report.measures.length || !['asc', 'desc'].includes(sort.direction)) {
@@ -256,7 +272,9 @@ function getSummaryEntries(report, start, count, sort = null) {
       collect(report.root);
       report.sortedSummary = { key, rows: sortRows(all, sort.column, sort.direction) };
     }
-    return report.sortedSummary.rows.slice(start, start + count).map((values) => ({ values }));
+    const entries = report.sortedSummary.rows.slice(start, Math.min(end, summaryCount)).map((values) => ({ values }));
+    if (hasTotal && start <= summaryCount && end > summaryCount) entries.push(totalSummaryEntry(report));
+    return entries;
   }
   const entries = [];
   let position = 0;
@@ -281,6 +299,7 @@ function getSummaryEntries(report, start, count, sort = null) {
     }
   }
   visit(report.root);
+  if (hasTotal && start <= summaryCount && end > summaryCount) entries.push(totalSummaryEntry(report));
   return entries;
 }
 

@@ -1,7 +1,7 @@
 const LogicModel = (() => {
   const FORMAT = 'mci-auditor-logic';
   const VERSION = 2;
-  const OPERATORS = ['=', '!=', '>', '<', '>=', '<='];
+  const OPERATORS = ['=', '!=', '>', '<', '>=', '<=', '~'];
   const MEASURES = ['count', 'sum', 'average', 'min', 'max'];
   const JOINS = ['AND', 'OR'];
 

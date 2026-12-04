@@ -44,15 +44,15 @@ app.whenReady().then(async () => {
     await win.loadFile(path.join(__dirname, '..', '..', 'src', 'renderer', 'index.html'));
     await evaluate('document.fonts.ready');
     assert.equal(await evaluate('document.fonts.check("16px codicon")'), true);
-    assert.equal(await evaluate('!!document.querySelector("#welcome")'), true);
+    await waitFor('!!document.querySelector("#sourceType") && !document.querySelector("#pick").disabled');
     assert.equal(await evaluate('document.querySelectorAll(".nav-button").length'), 7);
     assert.equal(await evaluate('document.title'), 'Macrohive');
     assert.deepEqual(await evaluate('[...document.querySelectorAll(".nav-button")].map(x => x.getAttribute("aria-label"))'),
-      ['Origen de datos', 'Tipado de datos', 'Vista de datos', 'Lógicas', 'Reportes', 'Configuración', 'Análisis']);
+      ['Origen de datos', 'Tipado de datos', 'Vista de datos', 'Lógicas', 'Reportes', 'Análisis', 'Configuración']);
     await evaluate('document.querySelector("#menu-button").click()');
     assert.equal(await evaluate('document.querySelector("#menu-button").getAttribute("aria-expanded")'), 'true');
     assert.deepEqual(await evaluate('[...document.querySelectorAll("#app-menu [role=menuitem]")].map(x => [x.textContent, x.disabled])'),
-      [['Nuevo Proyecto', true], ['Guardar Proyecto', true], ['Recargar origen de datos', true], ['Nuevo origen de datos', true]]);
+      [['Nuevo Proyecto', true], ['Guardar Proyecto', true], ['Recargar origen de datos', true], ['Nuevo origen de datos', false]]);
     assert.equal(await evaluate('document.querySelectorAll("#app-menu [role=separator]").length'), 1);
     await evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))');
     assert.equal(await evaluate('document.querySelector("#app-menu").hidden'), true);
@@ -65,9 +65,14 @@ app.whenReady().then(async () => {
     assert.equal(await evaluate('!!document.querySelector("#pick") && !document.querySelector("#apiForm")'), true);
     await evaluate('(() => { const s = document.querySelector("#sourceType"); s.value = "api"; s.dispatchEvent(new Event("change")); })()');
     assert.equal(await evaluate('!document.querySelector("#pick") && !!document.querySelector("#apiForm") && document.querySelector("#bodyField").hidden'), true);
-    await evaluate('document.querySelector(\'[data-section="excel"]\').click()');
-
+    await evaluate('(() => { const s = document.querySelector("#sourceType"); s.value = "excel"; s.dispatchEvent(new Event("change")); })()');
     await evaluate('document.querySelector("#pick").click()');
+    await waitFor('!!document.querySelector(".source-sheet-dialog[open]")');
+    await evaluate(`(() => {
+      document.querySelectorAll('.source-sheet-list input').forEach(input => { input.checked = true; });
+      document.querySelector('.source-sheet-list').dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector('.source-sheet-dialog button[type=submit]').click();
+    })()`);
     await waitFor('document.querySelector("#pick").disabled');
     await evaluate('document.querySelector(\'[data-section="analysis"]\').click()');
     assert.equal(await evaluate('!!document.querySelector("#welcome")'), false);
@@ -318,35 +323,28 @@ app.whenReady().then(async () => {
     await waitFor('window.uiTest.exported().length === 2');
     assert.equal(JSON.parse((await evaluate('window.uiTest.exported()'))[1]).logics.length, 2);
 
-    await evaluate('document.querySelector(\'[data-section="excel"]\').click()');
+    await evaluate('document.querySelector(\'[data-section="source"]\').click()');
     const drop = `(() => {
       const event = new Event('drop', { bubbles: true, cancelable: true });
       Object.defineProperty(event, 'dataTransfer', { value: { files: [{}] } });
       document.dispatchEvent(event);
     })()`;
     await evaluate(drop);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    assert.equal(await evaluate('window.uiTest.loadCalls()'), 1);
-    await evaluate('window.uiTest.setConfirmation("save"); window.uiTest.setSaveResult(false)');
-    await evaluate(drop);
-    await waitFor('window.uiTest.exported().length === 3');
-    assert.equal(await evaluate('window.uiTest.loadCalls()'), 1);
-    await evaluate('window.uiTest.setSaveResult(true)');
-    await evaluate(drop);
+    await waitFor('!!document.querySelector(".source-sheet-dialog[open]")');
+    await evaluate(`(() => {
+      const input = document.querySelector('.source-sheet-list input');
+      input.checked = true; input.dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector('.source-sheet-dialog button[type=submit]').click();
+    })()`);
     await waitFor('window.uiTest.loadCalls() === 2');
     await evaluate('window.uiTest.finishLoad()');
     await waitFor('!!document.querySelector("#sheetView")');
     await evaluate('document.querySelector(\'[data-section="logic"]\').click()');
-    assert.equal(await evaluate('document.querySelectorAll(".logic-list-item").length'), 0);
-    await evaluate('document.querySelector(\'[data-action="create"]\').click()');
-    await evaluate('window.uiTest.setConfirmation("discard")');
-    await evaluate('document.querySelector(\'[data-section="excel"]\').click()');
-    await evaluate(drop);
-    await waitFor('window.uiTest.loadCalls() === 3');
-    await evaluate('window.uiTest.finishLoad()');
-    await waitFor('!!document.querySelector("#sheetView")');
-    await evaluate('document.querySelector(\'[data-section="logic"]\').click()');
-    assert.equal(await evaluate('document.querySelectorAll(".logic-list-item").length'), 0);
+    assert.equal(await evaluate('document.querySelectorAll(".logic-list-item").length'), 2);
+    await evaluate(`(() => {
+      window.confirm = () => true;
+      while (document.querySelector('[data-action="delete"]')) document.querySelector('[data-action="delete"]').click();
+    })()`);
 
     await evaluate(`(() => {
       document.querySelector('[data-action="create-folder"]').click();
@@ -395,8 +393,8 @@ app.whenReady().then(async () => {
     })()`);
     assert.equal(await evaluate('document.querySelectorAll(\'[data-action^="up-conditions"], [data-action^="down-conditions"]\').length'), 0);
     await evaluate('document.querySelector(\'[data-action="export-document"]\').click()');
-    await waitFor('window.uiTest.exported().length === 5');
-    const grouped = JSON.parse((await evaluate('window.uiTest.exported()'))[4]);
+    await waitFor('window.uiTest.exported().length === 3');
+    const grouped = JSON.parse((await evaluate('window.uiTest.exported()'))[2]);
     assert.equal(grouped.version, 2);
     assert.equal(grouped.folders[0].name, 'Carpeta');
     assert.deepEqual(grouped.logics.map((logic) => logic.order), [0, 1]);
@@ -451,20 +449,28 @@ app.whenReady().then(async () => {
       document.querySelector('#logic-dialog button[type=submit]').click();
       document.querySelector('[data-action="export-document"]').click();
     })()`);
-    await waitFor('window.uiTest.exported().length === 6');
-    const emptyGroup = JSON.parse((await evaluate('window.uiTest.exported()'))[5]);
+    await waitFor('window.uiTest.exported().length === 4');
+    const emptyGroup = JSON.parse((await evaluate('window.uiTest.exported()'))[3]);
     assert.equal(emptyGroup.logics.length, 0);
     assert.equal(emptyGroup.folders[0].name, 'Vacío');
-    await evaluate('window.uiTest.setConfirmation("discard"); document.querySelector(\'[data-section="excel"]\').click()');
+    await evaluate('document.querySelector(\'[data-section="excel"]\').click()');
     assert.equal(await evaluate('document.querySelector("#sumFolders .v").textContent'), '1 grupo');
+    await evaluate('document.querySelector(\'[data-section="source"]\').click()');
     await evaluate(drop);
-    await waitFor('window.uiTest.loadCalls() === 4');
+    await waitFor('!!document.querySelector(".source-sheet-dialog[open]")');
+    await evaluate(`(() => {
+      const input = document.querySelector('.source-sheet-list input');
+      input.checked = true; input.dispatchEvent(new Event('change', { bubbles: true }));
+      document.querySelector('.source-sheet-dialog button[type=submit]').click();
+    })()`);
+    await waitFor('window.uiTest.loadCalls() === 3');
     await evaluate('window.uiTest.finishLoad()');
     await waitFor('!!document.querySelector("#sheetView")');
     await evaluate('document.querySelector(\'[data-section="logic"]\').click()');
-    assert.equal(await evaluate('document.querySelectorAll("[data-action=toggle-folder]").length'), 0);
+    assert.equal(await evaluate('document.querySelectorAll("[data-action=toggle-folder]").length'), 1);
     await evaluate('document.querySelector(\'[data-section="excel"]\').click()');
-    assert.equal(await evaluate('document.querySelector("#sumFolders .v").textContent'), '0 grupos');
+    assert.equal(await evaluate('document.querySelector("#sumFolders .v").textContent'), '1 grupo');
+    await evaluate('document.querySelectorAll("#tabs .tab")[0].click()');
     let sortCalls = await evaluate('window.uiTest.rowCalls()');
     await evaluate('document.querySelector(\'#head [data-sort-column="0"]\').click()');
     await waitFor(`window.uiTest.rowCalls() > ${sortCalls}`);

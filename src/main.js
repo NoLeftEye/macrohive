@@ -81,17 +81,23 @@ ipcMain.handle('excel:pick', async () => {
   return r.canceled ? null : r.filePaths[0];
 });
 
-ipcMain.handle('excel:load', async (event, filePath) => {
+ipcMain.handle('excel:sheets', async (_event, filePath) => {
+  if (typeof filePath !== 'string' || !/\.xlsx$/i.test(filePath)) throw new Error('Solo se admiten archivos .xlsx.');
+  const res = await request({ type: 'excel-sheets', filePath });
+  return res.sheets;
+});
+
+ipcMain.handle('excel:load', async (event, { filePath, sheetNames, replaceId = null }) => {
   if (typeof filePath !== 'string' || !/\.xlsx$/i.test(filePath)) {
     return { ok: false, validation: true, message: 'Solo se admiten archivos .xlsx.' };
   }
-  return loadSource({ type: 'load', filePath, fileName: path.basename(filePath) }, event);
+  return loadSource({ type: 'load', filePath, fileName: path.basename(filePath), sheetNames, replaceId }, event);
 });
 
 async function loadSource(payload, event) {
   try {
     const res = await request(payload, (p) => event.sender.send('excel:progress', p));
-    return { ok: true, sheets: res.sheets, source: res.source };
+    return { ok: true, sheets: res.sheets, sources: res.sources };
   } catch (err) {
     return { ok: false, validation: !!err.validation, message: err.message };
   }
@@ -108,6 +114,9 @@ ipcMain.handle('api:load', async (event, config) => {
   return loadSource({ type: 'load-api', config }, event);
 });
 
+ipcMain.handle('api:refresh', async (event, replaceId) =>
+  loadSource({ type: 'refresh-api', replaceId }, event));
+
 ipcMain.handle('api:test', async (_event, config) => {
   if (!validApiConfig(config)) return { ok: false, error: 'La configuración de la API no es válida.' };
   try {
@@ -120,7 +129,7 @@ ipcMain.handle('api:test', async (_event, config) => {
 ipcMain.handle('project:open', async () => {
   try {
     const res = await request({ type: 'project-open', dir: projectDir() });
-    return { ok: true, sheets: res.sheets, source: res.source };
+    return { ok: true, sheets: res.sheets, sources: res.sources };
   } catch (err) {
     return { ok: false, message: err.message };
   }
@@ -165,8 +174,8 @@ ipcMain.handle('report:entries', async (_event, { reportId, sheet, start, count 
   return res.entries;
 });
 
-ipcMain.handle('report:summary', async (_event, { reportId, sheet, start, count, sort }) => {
-  const res = await request({ type: 'report-summary', reportId, sheet, start, count, sort });
+ipcMain.handle('report:summary', async (_event, { reportId, sheet, start, count, sort, includeTotals }) => {
+  const res = await request({ type: 'report-summary', reportId, sheet, start, count, sort, includeTotals });
   return res.entries;
 });
 

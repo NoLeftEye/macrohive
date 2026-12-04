@@ -3,6 +3,8 @@ const { contextBridge } = require('electron');
 let finishLoad;
 let rowCalls = 0;
 let loadCalls = 0;
+let sheets = [];
+let sources = [];
 let confirmChoice = 'cancel';
 let saveResult = true;
 let importedText = null;
@@ -16,9 +18,20 @@ contextBridge.exposeInMainWorld('api', {
   setAccentColor: async (accentColor) => ({ appearance: { accentColor } }),
   pickFile: async () => 'C:\\ejemplo.xlsx',
   pathForFile: () => 'C:\\ejemplo.xlsx',
-  loadExcel: () => {
+  openProject: async () => ({ ok: true, sheets: [], sources: [] }),
+  listExcelSheets: async () => ['Primera', 'Segunda'],
+  loadExcel: (_path, names) => {
     loadCalls++;
-    return new Promise((resolve) => { finishLoad = resolve; });
+    return new Promise((resolve) => {
+      finishLoad = () => {
+        for (const name of names) {
+          const uniqueName = sheets.some((sheet) => sheet.name === name) ? `${name} (${loadCalls})` : name;
+          sheets.push({ name: uniqueName, headers: name === 'Primera' ? ['A', 'B con espacio', 'C.D', 'D', 'E', 'F', 'G', 'H'] : ['Valor'], rowCount: name === 'Primera' ? 1000 : 500 });
+          sources.push({ id: sources.length + 1, type: 'excel', name: uniqueName, config: { fileName: 'ejemplo.xlsx' }, rowCount: name === 'Primera' ? 1000 : 500, loadedAt: new Date().toISOString() });
+        }
+        resolve({ ok: true, sheets, sources });
+      };
+    });
   },
   getRows: (sheet, start, count, sort) => {
     rowCalls++;
@@ -42,14 +55,7 @@ contextBridge.exposeInMainWorld('api', {
 });
 
 contextBridge.exposeInMainWorld('uiTest', {
-  finishLoad: () => finishLoad({
-    ok: true,
-    fileName: 'ejemplo.xlsx',
-    sheets: [
-      { name: 'Primera', headers: ['A', 'B con espacio', 'C.D', 'D', 'E', 'F', 'G', 'H'], rowCount: 1000 },
-      { name: 'Segunda', headers: ['Valor'], rowCount: 500 },
-    ],
-  }),
+  finishLoad: () => finishLoad(),
   finishRows: () => {
     for (const request of pendingRows.splice(0)) {
       request.resolve(Array.from({ length: request.count }, (_, i) =>

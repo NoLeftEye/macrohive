@@ -264,8 +264,9 @@ function mountLogic(section, state, { showError, exportLogics }) {
       iconAction('Eliminar lógica', 'trash', 'delete'));
     const problems = LogicModel.incompatibilities(logic, state.sheets);
     header.append(node('p', problems.length ? 'logic-compatibility incompatible' : 'logic-compatibility',
-      problems.length ? 'Incompatible con el Excel actual: ' + problems.join(' ') :
-        state.sheets.length ? 'Referencias compatibles con el Excel actual.' : 'Importa un Excel para configurar y comprobar referencias.'));
+      problems.length ? 'Incompatible con la fuente de datos actual: ' + problems.join(' ') :
+        state.sheets.length ? 'Referencias compatibles con la fuente de datos actual.' :
+          'Carga una fuente de datos para configurar y comprobar referencias.'));
 
     const groups = node('section', 'logic-panel');
     groups.append(panelToolbar('Agrupaciones y medidas', [
@@ -367,7 +368,7 @@ function mountLogic(section, state, { showError, exportLogics }) {
       form.append(field('Operador', select('operator', item.operator,
         LogicModel.OPERATORS.map((operator) => [operator, operator]), 'Operador')));
       form.append(field('Valor', input('value', item.value, 'Valor de la condición')));
-      form.append(node('p', 'hint', 'Y tiene precedencia sobre O. El valor se conserva literalmente.'));
+      form.append(node('p', 'hint', 'Y tiene precedencia sobre O. El operador ~ exige que cada término aparezca en el texto, sin distinguir mayúsculas.'));
     }
     const summary = node('div', 'logic-formula');
     summary.append(node('strong', '', 'Expresión'), node('code', '', ''));

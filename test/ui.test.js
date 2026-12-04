@@ -58,3 +58,7 @@ test('importa y exporta lógicas mediante IPC y archivos reales', async () => {
 test('genera reportes por hoja mediante el worker y actualiza la lógica', async () => {
   await runElectronFixture('report-ipc-runner.cjs');
 });
+
+test('agrega, sustituye y actualiza fuentes mediante IPC', async () => {
+  await runElectronFixture('multi-source-ipc-runner.cjs');
+});

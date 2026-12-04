@@ -6,7 +6,7 @@ const BUFFER = 20;
 const MAX_H = 30_000_000;
 const CHUNK = 200;
 
-const state = { sheets: [], current: 0, dataSorts: [], fileName: '', source: null, sourceType: 'excel', apiForm: { url: '', method: 'GET', auth: '', bodyEnabled: false, body: '', dataPath: '' }, status: '', loading: false, logics: [], folders: [], selectedLogic: -1, selectedReportName: null };
+const state = { sheets: [], sources: [], current: 0, dataSorts: [], fileName: '', sourceType: 'excel', apiForm: { url: '', method: 'GET', auth: '', bodyEnabled: false, body: '', dataPath: '' }, status: '', loading: false, logics: [], folders: [], selectedLogic: -1, selectedReportName: null };
 let activeSection = '';
 let disposeSection = () => {};
 let opening = false;
@@ -50,8 +50,8 @@ function sourceLabel(source) {
 
 function applyLoaded(res) {
   state.sheets = res.sheets;
-  state.fileName = sourceLabel(res.source);
-  state.source = res.source || null;
+  state.sources = res.sources || [];
+  state.fileName = sourceLabel(state.sources[state.current]);
 }
 
 async function loadFrom(loader) {
@@ -59,16 +59,6 @@ async function loadFrom(loader) {
   opening = true;
   let loaded = false;
   try {
-    if (state.fileName && (state.logics.length || state.folders.length)) {
-      const choice = await window.api.confirmLogicReplacement();
-      if (choice === 'cancel') return false;
-      if (choice === 'save' && !await exportLogics(state.logics, 'document')) return false;
-      if (choice !== 'save' && choice !== 'discard') throw new Error('No se pudo confirmar el cambio de origen.');
-      state.logics = [];
-      state.folders = [];
-      state.selectedLogic = -1;
-      state.selectedReportName = null;
-    }
     state.loading = true;
     state.status = 'Cargando datos…';
     if (activeSection === 'source') showSection('source', true);
@@ -77,7 +67,7 @@ async function loadFrom(loader) {
       showError(res.message);
     } else {
       state.dataSorts = [];
-      state.current = 0;
+      state.current = Math.min(state.current, res.sheets.length - 1);
       applyLoaded(res);
       loaded = true;
     }
@@ -93,16 +83,20 @@ async function loadFrom(loader) {
   return loaded;
 }
 
-async function openPath(filePath) {
+async function openPath(filePath, sheetNames, replaceId = null) {
   if (!/\.xlsx$/i.test(filePath)) {
     showError('Solo se admiten archivos .xlsx.');
     return false;
   }
-  return loadFrom(() => window.api.loadExcel(filePath));
+  return loadFrom(() => window.api.loadExcel(filePath, sheetNames, replaceId));
 }
 
 function loadApi(config) {
   return loadFrom(() => window.api.loadApi(config));
+}
+
+function refreshApi(sourceId) {
+  return loadFrom(() => window.api.refreshApi(sourceId));
 }
 
 async function exportLogics(logics, kind) {
@@ -132,7 +126,7 @@ function showSection(name, force = false) {
   if (name === 'excel') {
     disposeSection = mountExcel(section);
   } else if (name === 'source') {
-    disposeSection = mountSource(section, state, { showError, openPath, loadApi, updateStatus });
+    disposeSection = mountSource(section, state, { showError, openPath, loadApi, refreshApi, updateStatus });
   } else if (name === 'logic') {
     disposeSection = mountLogic(section, state, { showError, exportLogics });
   } else if (name === 'reports') {
@@ -281,6 +275,8 @@ function mountExcel(section) {
       tab.setAttribute('aria-pressed', String(i === index));
     });
     const sheet = state.sheets[index];
+    state.fileName = sourceLabel(state.sources[index]);
+    $('fileName').textContent = state.fileName;
     $('tabs').children[index]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     $('sumRows').lastElementChild.textContent = `${sheet.rowCount.toLocaleString()} filas`;
     $('sumCols').lastElementChild.textContent = `${sheet.headers.length.toLocaleString()} columnas`;
@@ -423,9 +419,9 @@ async function init() {
     const res = await window.api.openProject?.();
     if (res?.ok) {
       applyLoaded(res);
-      if (res.source) {
-        state.sourceType = res.source.type;
-        if (res.source.type === 'api') Object.assign(state.apiForm, res.source.config);
+      if (res.sources?.length) {
+        state.sourceType = res.sources[0].type;
+        if (res.sources[0].type === 'api') Object.assign(state.apiForm, res.sources[0].config);
       }
     } else if (res) {
       showError(res.message);
@@ -440,10 +436,14 @@ async function init() {
 async function start() {
   try {
     applySettings(await window.api.getSettings());
+    state.loading = true;
     showSection('source');
     await init();
   } catch (error) {
     showError(error.message);
+  } finally {
+    state.loading = false;
+    if (['source', 'excel', 'logic', 'reports', 'typing'].includes(activeSection)) showSection(activeSection, true);
   }
 }
 start();

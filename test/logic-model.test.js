@@ -48,6 +48,14 @@ test('rechaza documentos y condiciones inválidos antes de importar', () => {
   assert.throws(() => model.makeDocument([example(), example()], 'logic'), /documento lógico/);
 });
 
+test('admite el operador de búsqueda de texto en documentos lógicos', () => {
+  const logic = example();
+  logic.conditions[0].operator = '~';
+  assert.ok(model.OPERATORS.includes('~'));
+  assert.equal(model.parseDocument(JSON.stringify(model.makeDocument([logic], 'logic'))).logics[0]
+    .conditions[0].operator, '~');
+});
+
 test('exige nombres únicos normalizados y encuentra un nombre disponible', () => {
   const first = example();
   const duplicate = { ...example(), name: ' resumen ' };

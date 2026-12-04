@@ -111,9 +111,29 @@ test('maneja vacíos, conversión inválida y comparaciones literales', () => {
   assert.equal(counts(condition('Texto', '>', 'tres')), 1);
 });
 
+test('busca todos los términos de un filtro ~ sin distinguir mayúsculas en cualquier tipo', () => {
+  const searchable = {
+    name: 'Datos', headers: ['Texto', 'Número', 'Fecha', 'Activo'],
+    columnTypes: [null, 'number', 'date', 'boolean'],
+    rows: [
+      ['AlPhA delta', { type: 'number', value: '120.5' }, { type: 'date', value: '2024-01-02' }, true],
+      ['alpha zeta', { type: 'number', value: '42' }, { type: 'date', value: '2025-03-10' }, false],
+    ],
+  };
+  const counts = (column, value) => engine.summary(engine.createReport({
+    ...emptyLogic(), conditions: [condition(column, '~', value, 'AND', 'Datos')],
+  }, [searchable]))[0].rowCount;
+  assert.equal(counts('Texto', 'ALPHA   delta'), 1);
+  assert.equal(counts('Texto', 'alpha missing'), 0);
+  assert.equal(counts('Texto', '   '), 0);
+  assert.equal(counts('Número', '20 5'), 1);
+  assert.equal(counts('Fecha', '2024 01'), 1);
+  assert.equal(counts('Activo', 'TRU'), 1);
+});
+
 test('rechaza referencias incompatibles o ausentes sin devolver resultados parciales', () => {
   assert.throws(() => engine.createReport(emptyLogic(), [sheet]), /Configura al menos/);
-  assert.throws(() => engine.createReport(emptyLogic(), null), /Abre un Excel/);
+  assert.throws(() => engine.createReport(emptyLogic(), null), /Abre una fuente de datos/);
   const logic = { ...emptyLogic(), groups: [{ sheet: 'Ventas', column: 'Ausente' }] };
   assert.throws(() => engine.createReport(logic, [sheet]), /Falta la columna/);
   logic.groups.push({ sheet: 'Inexistente', column: 'X' });
@@ -158,6 +178,27 @@ test('resume combinaciones únicas de grupos y medidas sobre las filas filtradas
   engine.toggle(report, groups[0].id);
   assert.deepEqual(engine.getSummaryEntries(report, 0, 200)[0].values, ['A', 'X', 1, 10]);
   assert.throws(() => engine.getSummaryEntries(report, 0, 201), /no es válida/);
+});
+
+test('añade totales generales al final de resúmenes agrupados sin alterar los resúmenes simples', () => {
+  const logic = {
+    ...emptyLogic(),
+    groups: ['Grupo', 'Subgrupo'].map((column) => ({ sheet: 'Ventas', column })),
+    measures: ['count', 'sum', 'average', 'min', 'max'].map((operation) =>
+      ({ operation, sheet: 'Ventas', column: operation === 'count' ? '' : 'Importe' })),
+    conditions: [condition('Activo', '=', 'true')],
+  };
+  const report = engine.createReport(logic, [sheet])[0];
+  const entries = engine.getSummaryEntries(report, 1, 2, null, true);
+  assert.deepEqual(entries, [
+    { values: ['B', 'X', 2, null, null, null, null] },
+    { values: ['Total general', null, 3, 10, 10, 10, 10], type: 'total' },
+  ]);
+  assert.equal(engine.getSummaryEntries(report, 0, 200, null, false).length, report.root.summaryCount);
+
+  logic.groups = [];
+  const ungrouped = engine.createReport(logic, [sheet])[0];
+  assert.equal(engine.getSummaryEntries(ungrouped, 0, 200, null, true).length, 1);
 });
 
 test('resume medidas sin grupos y maneja grupos sin resultados', () => {

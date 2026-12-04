@@ -1,5 +1,5 @@
 // Vista "Origen de datos": el tipo elegido decide qué formulario se monta (nunca ambos).
-function mountSource(section, state, { showError, openPath, loadApi, updateStatus }) {
+function mountSource(section, state, { showError, openPath, loadApi, refreshApi, updateStatus }) {
   const controller = new AbortController();
   const { signal } = controller;
   const $ = (id) => document.getElementById(id);
@@ -16,6 +16,12 @@ function mountSource(section, state, { showError, openPath, loadApi, updateStatu
       </div>
       <div id="sourcePanel"></div>
       <p id="status" class="status" role="status"></p>
+      <h2>Fuentes de datos del proyecto</h2>
+      <p class="hint">${state.sources.length} fuentes de datos (máximo para nuevas cargas: 5).</p>
+      <table class="source-table">
+        <thead><tr><th>Nombre de origen</th><th>Fuente</th><th>Filas importadas</th><th>Fecha y hora de carga</th><th>Acciones</th></tr></thead>
+        <tbody id="sourceRows"></tbody>
+      </table>
     </div>`;
   $('sourceType').value = state.sourceType;
   $('sourceType').disabled = state.loading;
@@ -24,7 +30,113 @@ function mountSource(section, state, { showError, openPath, loadApi, updateStatu
     mountPanel();
   }, { signal });
   updateStatus();
+  renderSources();
   mountPanel();
+  document.addEventListener('dragover', () => {
+    if (!state.loading && state.sourceType === 'excel') $('drop')?.classList.add('over');
+  }, { signal });
+  document.addEventListener('dragleave', () => $('drop')?.classList.remove('over'), { signal });
+  document.addEventListener('drop', (event) => {
+    $('drop')?.classList.remove('over');
+    const file = event.dataTransfer.files[0];
+    if (!file || state.loading || state.sourceType !== 'excel') return;
+    try {
+      chooseExcel(window.api.pathForFile(file)).catch((error) => showError(error.message));
+    } catch (error) {
+      showError(error.message);
+    }
+  }, { signal });
+
+  function renderSources() {
+    const body = $('sourceRows');
+    for (const source of state.sources) {
+      const row = document.createElement('tr');
+      const values = [source.type === 'api' ? source.config.url : source.config.fileName,
+        source.name, source.rowCount.toLocaleString(), new Date(source.loadedAt).toLocaleString()];
+      for (const value of values) {
+        const cell = document.createElement('td');
+        cell.textContent = value;
+        row.append(cell);
+      }
+      const cell = document.createElement('td');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary';
+      button.textContent = source.type === 'api' ? 'Actualizar' : 'Sustituir';
+      button.disabled = state.loading;
+      button.addEventListener('click', async () => {
+        if (source.type === 'api') {
+          await refreshApi(source.id);
+        } else {
+          try {
+            const path = await window.api.pickFile();
+            if (path) await chooseExcel(path, source.id);
+          } catch (error) {
+            showError(error.message);
+          }
+        }
+      }, { signal });
+      cell.append(button);
+      row.append(cell);
+      body.append(row);
+    }
+  }
+
+  async function chooseExcel(path, replaceId = null) {
+    const names = await window.api.listExcelSheets(path);
+    if (signal.aborted) return;
+    const limit = replaceId === null ? 5 - state.sources.length : 1;
+    if (limit < 1) throw new Error('El proyecto admite hasta 5 fuentes de datos.');
+    const dialog = document.createElement('dialog');
+    dialog.className = 'logic-dialog source-sheet-dialog';
+    const form = document.createElement('form');
+    form.className = 'logic-dialog-form';
+    const title = document.createElement('h2');
+    title.textContent = 'Seleccionar hojas de Excel';
+    const hint = document.createElement('p');
+    hint.className = 'hint';
+    hint.textContent = `Selecciona hasta ${limit} ${limit === 1 ? 'hoja' : 'hojas'}.`;
+    const list = document.createElement('div');
+    list.className = 'source-sheet-list';
+    for (const name of names) {
+      const label = document.createElement('label');
+      label.className = 'check';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.value = name;
+      label.append(checkbox, document.createTextNode(name));
+      list.append(label);
+    }
+    const actions = document.createElement('div');
+    actions.className = 'logic-dialog-actions';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'secondary';
+    cancel.textContent = 'Cancelar';
+    const save = document.createElement('button');
+    save.type = 'submit';
+    save.textContent = 'Cargar hojas';
+    save.disabled = true;
+    actions.append(cancel, save);
+    form.append(title, hint, list, actions);
+    dialog.append(form);
+    section.append(dialog);
+    list.addEventListener('change', () => {
+      const checked = list.querySelectorAll('input:checked').length;
+      save.disabled = checked === 0 || checked > limit;
+      hint.textContent = `${checked} seleccionadas; máximo ${limit}.`;
+    });
+    cancel.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (save.disabled) return;
+      const selected = [...list.querySelectorAll('input:checked')].map((input) => input.value);
+      dialog.close();
+      await openPath(path, selected, replaceId);
+    });
+    dialog.showModal();
+  }
 
   function mountPanel() {
     const panel = $('sourcePanel');
@@ -37,27 +149,13 @@ function mountSource(section, state, { showError, openPath, loadApi, updateStatu
       <div id="drop" class="drop">
         <p>Arrastra un archivo <code>.xlsx</code> aquí o</p>
         <button id="pick" type="button">Abrir archivo…</button>
-        <p class="hint">La primera fila debe contener encabezados y el archivo no debe tener fórmulas.</p>
+        <p class="hint">Selecciona las hojas que deseas cargar; cada hoja cuenta como una fuente de datos.</p>
       </div>`;
-    $('pick').disabled = state.loading;
+    $('pick').disabled = state.loading || state.sources.length >= 5;
     $('pick').addEventListener('click', async () => {
       try {
         const path = await window.api.pickFile();
-        if (path) await openPath(path);
-      } catch (err) {
-        showError(err.message);
-      }
-    }, { signal });
-    document.addEventListener('dragover', () => {
-      if (!state.loading) $('drop')?.classList.add('over');
-    }, { signal });
-    document.addEventListener('dragleave', () => $('drop')?.classList.remove('over'), { signal });
-    document.addEventListener('drop', (event) => {
-      $('drop')?.classList.remove('over');
-      const file = event.dataTransfer.files[0];
-      if (!file || state.loading) return;
-      try {
-        openPath(window.api.pathForFile(file));
+        if (path) await chooseExcel(path);
       } catch (err) {
         showError(err.message);
       }
@@ -138,7 +236,8 @@ function mountSource(section, state, { showError, openPath, loadApi, updateStatu
     $('apiForm').addEventListener('input', sync, { signal });
     $('apiForm').addEventListener('change', sync, { signal });
     sync();
-    for (const id of ['apiTest', 'apiLoad']) $(id).disabled = state.loading;
+    $('apiTest').disabled = state.loading;
+    $('apiLoad').disabled = state.loading || state.sources.length >= 5;
 
     $('apiCandidates').addEventListener('change', () => {
       $('apiDataPath').value = $('apiCandidates').value;

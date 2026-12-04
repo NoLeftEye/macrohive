@@ -26,10 +26,15 @@ function prepare(reports, selections) {
     count += selection.mode === 'both' ? 2 : 1;
     if (count > 10) throw new Error('Solo se pueden exportar hasta 10 hojas de Excel.');
     const report = reports[selection.sheet];
+    if (selection.includeTotals !== undefined && typeof selection.includeTotals !== 'boolean') {
+      throw new Error('La opción de totales del resumen no es válida.');
+    }
     if (selection.sort != null) ReportEngine.getSummaryEntries(report, 0, 1, selection.sort);
     const summaryColumns = report.groups.length + report.measures.length;
+    const summaryRows = report.root.summaryCount +
+      (selection.includeTotals && report.groups.length && report.measures.length ? 1 : 0) + 1;
     const detailColumns = report.sheet.headers.length;
-    if ((selection.mode !== 'detail' && (summaryColumns > MAX_COLUMNS || report.root.summaryCount + 1 > MAX_ROWS)) ||
+    if ((selection.mode !== 'detail' && (summaryColumns > MAX_COLUMNS || summaryRows > MAX_ROWS)) ||
         (selection.mode !== 'summary' && (detailColumns > MAX_COLUMNS || report.root.count + 1 > MAX_ROWS))) {
       throw new Error(`El resultado de ${JSON.stringify(report.sheet.name)} excede los límites de filas o columnas de Excel.`);
     }
@@ -46,7 +51,10 @@ function prepareLogics(data, selections) {
   let sheetCount = 0;
   for (const selection of selections) {
     if (!selection || !['summary', 'detail', 'both'].includes(selection.mode) ||
-        !Array.isArray(selection.sorts)) throw new Error('La selección de lógicas no es válida.');
+        !Array.isArray(selection.sorts) ||
+        (selection.includeTotals !== undefined && typeof selection.includeTotals !== 'boolean')) {
+      throw new Error('La selección de lógicas no es válida.');
+    }
     LogicModel.makeDocument([selection.logic], 'logic');
     const key = selection.logic.name.trim().toLowerCase();
     if (seen.has(key)) throw new Error('Una lógica no puede seleccionarse más de una vez.');
@@ -71,6 +79,7 @@ function prepareLogics(data, selections) {
     }
     result.forEach((report, index) => {
       sheets.push({ sheet: reports.length, mode: selection.mode, sort: sorts.get(index) || null,
+        includeTotals: selection.includeTotals === true,
         logicName: selection.logic.name });
       reports.push(report);
     });
@@ -137,15 +146,17 @@ function addRow(sheet, values) {
   sheet.addRow(values.map(cellValue)).commit();
 }
 
-function writeSummary(sheet, report, sort) {
+function writeSummary(sheet, report, sort, includeTotals) {
   const headers = [...report.groups.map((group) => group.column), ...measureHeaders(report)];
   if (!headers.length) {
     addRow(sheet, ['Esta hoja no tiene agrupaciones ni medidas para resumir.']);
     return;
   }
   addRow(sheet, headers);
-  for (let start = 0; start < report.root.summaryCount; start += 200) {
-    for (const entry of ReportEngine.getSummaryEntries(report, start, 200, sort)) addRow(sheet, entry.values);
+  const count = report.root.summaryCount +
+    (includeTotals && report.groups.length && report.measures.length ? 1 : 0);
+  for (let start = 0; start < count; start += 200) {
+    for (const entry of ReportEngine.getSummaryEntries(report, start, 200, sort, includeTotals)) addRow(sheet, entry.values);
   }
 }
 
@@ -182,7 +193,7 @@ async function exportReport(reports, selections, destination, checkCurrent = () 
       const modes = selection.mode === 'both' ? ['summary', 'detail'] : [selection.mode];
       for (const mode of modes) {
         const sheet = workbook.addWorksheet(sheetName(report.sheet.name, mode, used, selection.logicName));
-        if (mode === 'summary') writeSummary(sheet, report, selection.sort || null);
+        if (mode === 'summary') writeSummary(sheet, report, selection.sort || null, selection.includeTotals === true);
         else writeDetail(sheet, report);
         sheet.commit();
       }

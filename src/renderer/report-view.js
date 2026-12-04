@@ -96,9 +96,10 @@ function mountReports(section, state) {
     ).join(' · ');
   }
 
-  function addSheet(sheet, index, reportId, mode, summarySorts, onLateToggle) {
+  function addSheet(sheet, index, reportId, mode, summarySorts, includeTotals, onLateToggle) {
     const sheetController = new AbortController();
     const sheetSignal = sheetController.signal;
+    const hasTotals = includeTotals && sheet.groups.length > 0 && sheet.measures.length > 0;
     const card = node('section', 'report-sheet');
     const heading = node('h2', '', sheet.name);
     const totalText = `${sheet.rowCount.toLocaleString()} filas` +
@@ -128,7 +129,7 @@ function mountReports(section, state) {
     rows.style.width = `${(mode === 'detail' ? IDX_W : 0) + headers.length * COL_W}px`;
     viewport.append(spacer, rows);
     card.append(heading, total, head, viewport, errorMessage);
-    if (!sheet.rowCount && !(mode === 'summary' && sheet.summaryCount)) {
+    if (!sheet.rowCount && !(mode === 'summary' && (sheet.summaryCount || hasTotals))) {
       card.append(node('p', 'report-empty', 'No hay filas que cumplan los filtros.'));
     } else if (mode === 'summary' && !headers.length) {
       card.append(node('p', 'report-empty', 'Esta hoja no tiene agrupaciones ni medidas para resumir.'));
@@ -140,7 +141,7 @@ function mountReports(section, state) {
     let active = true;
     let focusGroup = null;
     const cache = new Map();
-    const visibleCount = () => mode === 'summary' ? sheet.summaryCount : sheet.visibleCount;
+    const visibleCount = () => mode === 'summary' ? sheet.summaryCount + (hasTotals ? 1 : 0) : sheet.visibleCount;
     const updateHeight = () => { spacer.style.height = `${Math.min(visibleCount() * ROW_H, MAX_H)}px`; };
     updateHeight();
 
@@ -155,7 +156,8 @@ function mountReports(section, state) {
       if (!cache.has(number)) {
         const fetch = mode === 'summary' ? window.api.getReportSummary : window.api.getReportEntries;
         cache.set(number, fetch(reportId, index, number * CHUNK, CHUNK,
-          mode === 'summary' ? summarySorts.get(index) || null : null));
+          mode === 'summary' ? summarySorts.get(index) || null : null,
+          mode === 'summary' && hasTotals));
         if (cache.size > 20) cache.delete(cache.keys().next().value);
       }
       const pending = cache.get(number);
@@ -185,7 +187,7 @@ function mountReports(section, state) {
         for (let i = first; i < last; i++) {
           const entry = loaded[Math.floor(i / CHUNK) - chunks[0]][i % CHUNK];
           if (!entry) continue;
-          const line = node('div', 'row');
+          const line = node('div', entry.type === 'total' ? 'row report-summary-total' : 'row');
           if (mode === 'summary') {
             entry.values.forEach((value, column) => {
               const text = value == null ? (column < sheet.groups.length ? '(vacío)' : '—')
@@ -288,7 +290,8 @@ function mountReports(section, state) {
     }
     content.append(node('h1', 'report-title', logic.name));
     if (!state.sheets.length) {
-      content.append(node('p', 'hint report-message', state.loading ? 'Cargando Excel…' : 'Abre un Excel para generar el reporte.'));
+      content.append(node('p', 'hint report-message',
+        state.loading ? 'Cargando fuente de datos…' : 'Abre una fuente de datos para generar el reporte.'));
       return;
     }
     const status = node('p', 'hint report-message', 'Generando reporte…');
@@ -301,6 +304,7 @@ function mountReports(section, state) {
       let mode = 'summary';
       let sheetIndex = 0;
       const summarySorts = new Map();
+      let showTotals = false;
       resultController = new AbortController();
       const resultSignal = resultController.signal;
       const toolbar = node('div', 'report-toolbar');
@@ -312,6 +316,10 @@ function mountReports(section, state) {
       const detailButton = node('button', 'secondary', 'Detalle');
       detailButton.type = 'button';
       detailButton.dataset.view = 'detail';
+      const totalsButton = node('button', 'secondary', 'Totales');
+      totalsButton.type = 'button';
+      totalsButton.dataset.action = 'toggle-totals';
+      totalsButton.setAttribute('aria-pressed', 'false');
       const exportButton = node('button', 'secondary report-export-button', 'Exportar');
       exportButton.type = 'button';
       exportButton.dataset.action = 'export-report';
@@ -329,7 +337,7 @@ function mountReports(section, state) {
         sheets.append(option);
       });
       sheets.hidden = result.sheets.length < 2;
-      toolbar.append(summaryButton, detailButton, sheets, exportButton);
+      toolbar.append(summaryButton, detailButton, totalsButton, sheets, exportButton);
       content.append(toolbar);
       const exportStatus = node('p', 'report-export-status');
       exportStatus.setAttribute('role', 'status');
@@ -415,6 +423,7 @@ function mountReports(section, state) {
           if (save.disabled) return;
           const selections = choices.filter((choice) => choice.value !== 'exclude').map((choice) => ({
             logic: logics[Number(choice.dataset.logic)], mode: choice.value,
+            includeTotals: logics[Number(choice.dataset.logic)] === logic && showTotals,
             sorts: choice.value !== 'detail' && logics[Number(choice.dataset.logic)] === logic
               ? [...summarySorts].filter(([, sort]) => sort).map(([sheet, sort]) => ({ sheet, sort })) : [],
           }));
@@ -448,9 +457,14 @@ function mountReports(section, state) {
         detailButton.setAttribute('aria-pressed', String(mode === 'detail'));
         summaryButton.classList.toggle('active', mode === 'summary');
         detailButton.classList.toggle('active', mode === 'detail');
+        const selectedSheet = result.sheets[sheetIndex];
+        const canShowTotals = selectedSheet && selectedSheet.groups.length > 0 && selectedSheet.measures.length > 0;
+        totalsButton.disabled = mode !== 'summary' || !canShowTotals;
+        totalsButton.setAttribute('aria-pressed', String(showTotals && mode === 'summary' && canShowTotals));
+        totalsButton.classList.toggle('active', showTotals && mode === 'summary' && canShowTotals);
         if (!result.sheets.length) return;
         const index = sheetIndex;
-        addSheet(result.sheets[index], index, result.reportId, mode, summarySorts, (error) => {
+        addSheet(result.sheets[index], index, result.reportId, mode, summarySorts, showTotals, (error) => {
           if (!mounted || current !== generation) return;
           if (error) {
             const target = content.querySelector('.report-error');
@@ -459,6 +473,13 @@ function mountReports(section, state) {
         });
       };
       toolbar.addEventListener('click', (event) => {
+        const totals = event.target.closest('button[data-action="toggle-totals"]');
+        if (totals) {
+          if (totals.disabled) return;
+          showTotals = !showTotals;
+          renderSheet();
+          return;
+        }
         const button = event.target.closest('button[data-view]');
         if (!button || button.dataset.view === mode) return;
         mode = button.dataset.view;

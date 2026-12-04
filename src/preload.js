@@ -3,8 +3,11 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 contextBridge.exposeInMainWorld('api', {
   pickFile: () => ipcRenderer.invoke('excel:pick'),
   pathForFile: (file) => webUtils.getPathForFile(file),
-  loadExcel: (filePath) => ipcRenderer.invoke('excel:load', filePath),
+  listExcelSheets: (filePath) => ipcRenderer.invoke('excel:sheets', filePath),
+  loadExcel: (filePath, sheetNames, replaceId = null) =>
+    ipcRenderer.invoke('excel:load', { filePath, sheetNames, replaceId }),
   loadApi: (config) => ipcRenderer.invoke('api:load', config),
+  refreshApi: (sourceId) => ipcRenderer.invoke('api:refresh', sourceId),
   testApi: (config) => ipcRenderer.invoke('api:test', config),
   openProject: () => ipcRenderer.invoke('project:open'),
   getSettings: () => ipcRenderer.invoke('settings:get'),
@@ -18,8 +21,8 @@ contextBridge.exposeInMainWorld('api', {
   createReport: (logic) => ipcRenderer.invoke('report:create', logic),
   getReportEntries: (reportId, sheet, start, count) =>
     ipcRenderer.invoke('report:entries', { reportId, sheet, start, count }),
-  getReportSummary: (reportId, sheet, start, count, sort = null) =>
-    ipcRenderer.invoke('report:summary', { reportId, sheet, start, count, sort }),
+  getReportSummary: (reportId, sheet, start, count, sort = null, includeTotals = false) =>
+    ipcRenderer.invoke('report:summary', { reportId, sheet, start, count, sort, includeTotals }),
   toggleReportGroup: (reportId, sheet, groupId) =>
     ipcRenderer.invoke('report:toggle', { reportId, sheet, groupId }),
   exportReport: (reportId, selections) => ipcRenderer.invoke('report:export', { reportId, selections }),

@@ -1,5 +1,5 @@
 // Proceso hijo (utilityProcess): parsea y mantiene los datos fuera del hilo de UI.
-const { parseExcel, ExcelValidationError } = require('./excel-parser');
+const { parseExcel, listExcelSheets, ExcelValidationError } = require('./excel-parser');
 const ReportEngine = require('./report-engine');
 const ReportExport = require('./report-export');
 const { sortRows } = require('./sort');
@@ -32,7 +32,7 @@ function hydrateFromProject() {
   report = null;
   sortedSheets = new Map();
   revision++;
-  return { sheets: data.length ? sheetsMeta() : [], source: Db.getSource(db) };
+  return { sheets: data.length ? sheetsMeta() : [], sources: Db.getSources(db) };
 }
 
 process.parentPort.on('message', async ({ data: msg }) => {
@@ -41,22 +41,31 @@ process.parentPort.on('message', async ({ data: msg }) => {
       if (db) db.close();
       db = Db.openProject(msg.dir);
       process.parentPort.postMessage({ id: msg.id, type: 'loaded', ...hydrateFromProject() });
-    } else if (msg.type === 'load' || msg.type === 'load-api') {
+    } else if (msg.type === 'excel-sheets') {
+      process.parentPort.postMessage({ id: msg.id, type: 'excel-sheets', sheets: await listExcelSheets(msg.filePath) });
+    } else if (msg.type === 'load' || msg.type === 'load-api' || msg.type === 'refresh-api') {
       if (!db) throw new Error('El proyecto no está abierto.');
-      let source;
-      let sheets;
+      let additions;
       if (msg.type === 'load') {
+        if (!Array.isArray(msg.sheetNames) || !msg.sheetNames.length ||
+            msg.sheetNames.length > Db.MAX_SOURCES || (msg.replaceId != null && msg.sheetNames.length !== 1)) {
+          throw new ExcelValidationError('Selecciona entre una y cinco hojas; para sustituir selecciona una sola.');
+        }
         const result = await parseExcel(msg.filePath, (p) =>
-          process.parentPort.postMessage({ id: msg.id, type: 'progress', progress: p })
+          process.parentPort.postMessage({ id: msg.id, type: 'progress', progress: p }), msg.sheetNames
         );
-        sheets = result.sheets;
-        source = { type: 'excel', config: { fileName: msg.fileName, filePath: msg.filePath } };
+        additions = result.sheets.map((sheet) => ({ sheet,
+          source: { type: 'excel', config: { fileName: msg.fileName, filePath: msg.filePath, sheetName: sheet.name } } }));
       } else {
-        sheets = [await fetchApiSheet(msg.config)];
-        source = { type: 'api', config: msg.config };
+        const existing = msg.type === 'refresh-api' ? Db.getSources(db).find((source) => source.id === msg.replaceId) : null;
+        if (msg.type === 'refresh-api' && (!existing || existing.type !== 'api')) {
+          throw new Error('La fuente API ya no está disponible.');
+        }
+        const config = existing ? existing.config : msg.config;
+        additions = [{ sheet: await fetchApiSheet(config), source: { type: 'api', config } }];
       }
       process.parentPort.postMessage({ id: msg.id, type: 'progress', progress: { saving: true } });
-      Db.saveDataset(db, source, sheets);
+      Db.saveSources(db, additions, msg.replaceId == null ? null : msg.replaceId);
       process.parentPort.postMessage({ id: msg.id, type: 'loaded', ...hydrateFromProject() });
     } else if (msg.type === 'test-api') {
       process.parentPort.postMessage({ id: msg.id, type: 'tested', result: await testApi(msg.config) });
@@ -132,7 +141,7 @@ process.parentPort.on('message', async ({ data: msg }) => {
       process.parentPort.postMessage({ id: msg.id, type: 'report-entries', entries });
     } else if (msg.type === 'report-summary') {
       const sheets = currentReport(msg.reportId);
-      const entries = ReportEngine.getSummaryEntries(sheets[msg.sheet], msg.start, msg.count, msg.sort);
+      const entries = ReportEngine.getSummaryEntries(sheets[msg.sheet], msg.start, msg.count, msg.sort, msg.includeTotals);
       process.parentPort.postMessage({ id: msg.id, type: 'report-summary', entries });
     } else if (msg.type === 'report-toggle') {
       const sheets = currentReport(msg.reportId);

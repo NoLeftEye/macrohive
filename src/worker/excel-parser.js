@@ -6,6 +6,7 @@ function cellToPlain(value) {
   if (value == null) return null;
   if (value instanceof Date) return value.toISOString();
   if (typeof value === 'object') {
+    if ('formula' in value || 'sharedFormula' in value) return cellToPlain(value.result);
     if (Array.isArray(value.richText)) return value.richText.map((t) => t.text).join('');
     if ('text' in value) return String(value.text); // hipervínculos
     if ('error' in value) return String(value.error);
@@ -38,41 +39,44 @@ function validateHeaders(sheetName, cells) {
   return headers;
 }
 
-/**
- * Lee el archivo en modo streaming (memoria acotada) y devuelve
- * { sheets: [{ name, headers, rows }] }. Lanza ExcelValidationError si
- * el archivo incumple las reglas (encabezados en fila 1, sin fórmulas).
- */
-async function parseExcel(filePath, onProgress = () => {}) {
-  const reader = new ExcelJS.stream.xlsx.WorkbookReader(filePath, {
-    worksheets: 'emit',
-    sharedStrings: 'cache',
-    styles: 'ignore',
-    hyperlinks: 'ignore',
-    entries: 'emit',
-  });
+async function readWorkbook(filePath) {
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.readFile(filePath);
+  if (!workbook.worksheets.length) throw new ExcelValidationError('El archivo no contiene hojas de cálculo.');
+  return workbook;
+}
 
+async function listExcelSheets(filePath) {
+  return (await readWorkbook(filePath)).worksheets.map((sheet) => sheet.name);
+}
+
+async function parseExcel(filePath, onProgress = () => {}, selectedNames = null) {
+  const workbook = await readWorkbook(filePath);
+  if (selectedNames !== null && (!Array.isArray(selectedNames) || !selectedNames.length ||
+      new Set(selectedNames).size !== selectedNames.length ||
+      selectedNames.some((name) => typeof name !== 'string' || !workbook.getWorksheet(name)))) {
+    throw new ExcelValidationError('La selección de hojas del archivo no es válida.');
+  }
+  const selected = selectedNames === null ? null : new Set(selectedNames);
   const sheets = [];
-  for await (const ws of reader) {
+  for (const ws of workbook.worksheets) {
+    if (selected && !selected.has(ws.name)) continue;
     const name = ws.name || `Hoja${sheets.length + 1}`;
     let headers = null;
     const rows = [];
     let rowCount = 0;
 
-    for await (const row of ws) {
+    ws.eachRow((row) => {
       if (row.number === 1 && headers === null) {
         const raw = [];
         row.eachCell({ includeEmpty: true }, (cell, col) => {
-          if (cell.formula || cell.sharedFormula) {
-            throw new ExcelValidationError(`Se detectaron fórmulas en "${name}" (celda ${cell.address}). No se aceptan archivos con fórmulas.`);
-          }
           raw[col - 1] = cell.value;
         });
         let last = raw.length;
         while (last > 0 && (raw[last - 1] == null || raw[last - 1] === '')) last--;
         const cells = Array.from({ length: last }, (_, i) => cellToPlain(raw[i]));
         headers = validateHeaders(name, cells);
-        continue;
+        return;
       }
       if (headers === null) {
         throw new ExcelValidationError(`La hoja "${name}" tiene la primera fila vacía; los encabezados deben estar en la fila 1.`);
@@ -81,17 +85,14 @@ async function parseExcel(filePath, onProgress = () => {}) {
       const out = new Array(headers.length).fill(null);
       let hasData = false;
       row.eachCell({ includeEmpty: false }, (cell, col) => {
-        if (cell.formula || cell.sharedFormula || (cell.value && typeof cell.value === 'object' && ('formula' in cell.value || 'sharedFormula' in cell.value))) {
-          throw new ExcelValidationError(`Se detectaron fórmulas en "${name}" (celda ${cell.address}). No se aceptan archivos con fórmulas.`);
-        }
         if (col <= headers.length) {
           out[col - 1] = cellToPlain(cell.value);
-          hasData = true;
+          if (out[col - 1] != null && out[col - 1] !== '') hasData = true;
         }
       });
       if (hasData) rows.push(out);
       if (++rowCount % 5000 === 0) onProgress({ sheet: name, rows: rowCount });
-    }
+    });
 
     if (headers === null) {
       throw new ExcelValidationError(`La hoja "${name}" está vacía; se requieren encabezados en la primera fila.`);
@@ -104,4 +105,4 @@ async function parseExcel(filePath, onProgress = () => {}) {
   return { sheets };
 }
 
-module.exports = { parseExcel, ExcelValidationError };
+module.exports = { parseExcel, listExcelSheets, ExcelValidationError };

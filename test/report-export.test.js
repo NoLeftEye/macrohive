@@ -40,6 +40,18 @@ test('exporta resumen ordenado y detalle filtrado sin modificar grupos contraíd
   assert.equal(engine.getEntries(report[0], 0, 10).length, 2);
 });
 
+test('incluye el total general en el resumen exportado solo cuando se solicita', async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'macrohive-report-export-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const destination = path.join(directory, 'reporte.xlsx');
+  await exportReport(reports(), [{ sheet: 0, mode: 'summary', includeTotals: true }], destination);
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.readFile(destination);
+  const summary = book.worksheets[0];
+  assert.deepEqual(summary.getRow(4).values.slice(1), ['Total general', 50]);
+  assert.equal(summary.rowCount, 4);
+});
+
 test('incluye texto literal, tipos y nombres válidos únicos para hojas seleccionadas', async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'macrohive-report-export-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));

@@ -107,6 +107,9 @@ body { display: flex; flex-direction: column; }
 .icon-button:disabled { color: var(--muted); }
 .secondary { background: #3c3c3c; color: var(--fg); }
 .secondary:hover { background: #505050; }
+.source-table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+.source-table th, .source-table td { padding: 6px; border-bottom: 1px solid var(--border); text-align: left; overflow-wrap: anywhere; }
+.source-sheet-list { display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow: auto; }
 .logic-list { flex: 1; min-height: 0; overflow: auto; padding-top: 6px; }
 .logic-tree-root, .logic-list-item { width: 100%; display: flex; align-items: center; gap: 6px;
   height: 28px; padding: 0 8px; text-align: left; background: transparent; color: var(--fg);
@@ -127,7 +130,7 @@ body { display: flex; flex-direction: column; }
 .logic-list-warning { margin-left: auto; color: #e6b96a; font-size: 10px; }
 .report-content { flex: 1; min-width: 0; min-height: 0; overflow: hidden; padding: 12px;
   display: flex; flex-direction: column; }
-.report-title { flex: none; margin: 0 0 12px; font-size: 18px; font-weight: 500;
+.report-title { flex: none; margin: 0 0 10px; font-size: 18px; font-weight: 500;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .report-toolbar { flex: none; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 8px;
   background: var(--bg2); border: 1px solid var(--border); border-bottom: 2px solid var(--accent); }
@@ -156,6 +159,7 @@ body { display: flex; flex-direction: column; }
 .report-viewport { flex: 1; min-height: 0; overflow: auto; position: relative; font-family: Consolas, "Courier New", monospace; }
 .report-spacer { width: 1px; }
 .report-rows { position: absolute; top: 0; left: 0; }
+.report-summary-total { border-top: 1px solid var(--border); font-weight: 600; }
 .report-group { width: 100%; padding: 0 8px; overflow: hidden; text-align: left; text-overflow: ellipsis;
   white-space: nowrap; border-radius: 0; background: #37373d; color: var(--fg); }
 .report-group:hover, .report-group:focus-visible { background: #505050; }
