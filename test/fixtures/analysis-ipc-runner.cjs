@@ -60,7 +60,7 @@ app.on('browser-window-created', (_event, win) => {
         ],
       }));
       await waitFor('!!document.querySelector("#pick") && !document.querySelector("#pick").disabled');
-      await evaluate('document.querySelector("#pick").click()');
+      await evaluate('document.querySelector("#sourceAdd").click(); document.querySelector("#pick").click()');
       await waitFor('!!document.querySelector(".source-sheet-dialog[open]")');
       await evaluate(`(() => {
         const checks = document.querySelectorAll('.source-sheet-list input');
@@ -91,6 +91,14 @@ app.on('browser-window-created', (_event, win) => {
       await evaluate('document.querySelector(".analysis-dialog button[type=submit]").click()');
       await waitFor('document.querySelectorAll(".analysis-card").length === 3 && !!document.querySelector(".analysis-card svg")');
       assert.match(await evaluate('[...document.querySelectorAll(".analysis-card")].find(x => x.querySelector("svg")).textContent'), /Fiscal.*Ventas.*Datos/);
+      await evaluate(`runCalculation(() => window.api.addCalculatedColumn(0, 'Calculada', 'Datos.Importe * 2'))`);
+      await waitFor('!!document.querySelector("#sheetView")');
+      await evaluate('document.querySelector(\'[data-section="source"]\').click()');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#sourceRows tr')].map(row =>
+        [...row.cells].slice(4, 8).map(cell => Number(cell.textContent)))`), [[1, 1, 1, 1], [2, 0, 2, 0]]);
+      assert.equal(await evaluate('document.querySelector(".source-table").getBoundingClientRect().width >= document.querySelector(".source-grid").clientWidth'), true);
+      await evaluate('document.querySelector(\'[data-section="analysis"]\').click()');
+      await waitFor('document.querySelectorAll(".analysis-card").length === 3 && !!document.querySelector(".analysis-card svg")');
       await evaluate(`(() => {
         const filter = document.querySelector('[data-field=filter]');
         filter.value = [...filter.options].find(option => option.textContent === 'Fiscal').value;

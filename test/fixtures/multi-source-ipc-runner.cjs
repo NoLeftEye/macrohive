@@ -39,7 +39,7 @@ app.on('browser-window-created', (_event, win) => {
       book.addWorksheet('Segunda').addRows([['Columna'], [20]]);
       await book.xlsx.writeFile(excelFile);
       await waitFor('!!document.querySelector("#pick") && !document.querySelector("#pick").disabled');
-      await evaluate('document.querySelector("#pick").click()');
+      await evaluate('document.querySelector("#sourceAdd").click(); document.querySelector("#pick").click()');
       await waitFor('!!document.querySelector(".source-sheet-dialog[open]")');
       await evaluate(`(() => {
         const checks = [...document.querySelectorAll('.source-sheet-list input')];
@@ -52,6 +52,7 @@ app.on('browser-window-created', (_event, win) => {
         document.querySelector('[data-section="logic"]').click();
         document.querySelector('[data-action="create"]').click();
         document.querySelector('[data-section="source"]').click();
+        document.querySelector('#sourceAdd').click();
         const type = document.querySelector('#sourceType');
         type.value = 'api'; type.dispatchEvent(new Event('change', { bubbles: true }));
         const url = document.querySelector('#apiUrl');
@@ -62,9 +63,10 @@ app.on('browser-window-created', (_event, win) => {
       assert.deepEqual(await evaluate('window.api.getRows(2, 0, 1)'), [[1]]);
       await evaluate('document.querySelector(\'[data-section="source"]\').click()');
       assert.equal(await evaluate('document.querySelectorAll("#sourceRows tr").length'), 3);
-      assert.match(await evaluate('document.querySelector("#sourceRows").textContent'), /datos\.xlsx.*Actualizar/);
+      assert.match(await evaluate('document.querySelector("#sourceRows").textContent'), /datos\.xlsx/);
+      assert.equal(await evaluate('document.querySelector("#sourceRows [aria-label=\\"Actualizar fuente API\\"] .codicon-refresh") !== null'), true);
       value = 2;
-      await evaluate('[...document.querySelectorAll("#sourceRows button")].find((button) => button.textContent === "Actualizar").click()');
+      await evaluate('document.querySelector("#sourceRows [aria-label=\\"Actualizar fuente API\\"]").click()');
       await waitFor('document.querySelectorAll("#tabs .tab").length === 3');
       assert.deepEqual(await evaluate('window.api.getRows(2, 0, 1)'), [[2]]);
       await evaluate('document.querySelector(\'[data-section="source"]\').click()');

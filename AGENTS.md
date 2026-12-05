@@ -126,9 +126,10 @@ privilegiadas mediante el puente de `preload.js`, no importando módulos de Node
    `listExcelSheets(filePath)` lista las hojas y el usuario selecciona las que
    desea cargar. `loadExcel(filePath, sheetNames, replaceId)` envía `excel:load`.
    ExcelJS lee el libro en memoria tanto para listar como para importar.
-3. Para API, `source-view.js` permite configurar URL, método, Authorization,
+3. La barra de Origen de datos abre con **Agregar** un modal para Excel o API.
+   Para API, `source-view.js` permite configurar URL, método, Authorization,
    body opcional y ruta de datos. **Tests** llama a `testApi()` y comprueba la
-   respuesta sin persistirla; **Cargar datos** llama a `loadApi()`. El worker
+   respuesta sin persistirla; **Aceptar** llama a `loadApi()`. El worker
    ejecuta la petición y convierte la ruta seleccionada en una hoja.
 4. Después de una carga válida, el worker agrega las fuentes seleccionadas o
    reemplaza una fuente en una transacción SQLite y vuelve a hidratar el proyecto.
@@ -164,6 +165,10 @@ privilegiadas mediante el puente de `preload.js`, no importando módulos de Node
 - SQLite conserva cada origen/configuración junto a su hoja y filas. La
   configuración de API, incluido el valor de Authorization, se guarda tal cual;
   la carga inicial posterior lee el dataset persistido, no repite la petición.
+- La tabla de orígenes cuenta una vez cada lógica que referencia la fuente en
+  agrupaciones, medidas, condiciones o análisis, y cada grupo de proyecto que
+  contiene alguna de esas lógicas. Cuenta los análisis por su propia fuente y
+  las columnas calculadas mediante los metadatos de la hoja correspondiente.
 
 La barra lateral mantiene una sola sección montada: Origen de datos, Tipado de
 datos, Vista de datos, Lógicas, Reportes, Configuración o Análisis. El campo
@@ -180,10 +185,10 @@ en otras plataformas se conserva la barra de título nativa.
 En Windows el proceso principal muestra una ventana de inicio independiente sin
 marco, desplazable y con botón de cierre. Esta muestra el logo y
 `app.getVersion()`, mientras la ventana principal permanece oculta.
-El splash rota aleatoriamente las líneas no vacías de `assets/WaitPhrases`
+El splash muestra un borde neón animado y rota aleatoriamente las líneas no vacías de `assets/WaitPhrases`
 cada 2,5 segundos, sin repetir la frase anterior cuando hay varias distintas;
 informa si no puede cargar el archivo. Los números decorativos se ocultan si
-el sistema solicita movimiento reducido.
+el sistema solicita movimiento reducido; el borde permanece estático.
 La ventana de inicio se mantiene al menos cinco segundos desde que se muestra y
 hasta que el renderer recupera el proyecto y presenta las primeras filas de la
 vista inicial, si existen. Si la recuperación o la consulta de filas falla, la
@@ -228,6 +233,8 @@ literal vacío. Los nombres se resuelven primero exactamente y luego sin
 distinguir mayúsculas si no hay ambigüedad. La barra sugiere comandos, fuentes,
 columnas y lógicas; los errores muestran neón rojo y un aviso de cinco segundos.
 Filtrar agrega condiciones solo a la Vista de datos y abre la fuente indicada.
+Ctrl + Espacio cierra los diálogos abiertos (puede descartar borradores) y
+enfoca la barra; no interrumpe el modal bloqueante de cálculo.
 La validación se efectúa en el worker antes de modificar filtros, y la revisión
 impide aplicar el filtro si los datos cambian entre validación y preparación.
 

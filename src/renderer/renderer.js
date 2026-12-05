@@ -324,6 +324,23 @@ document.addEventListener('click', (event) => {
   if (!appMenu.hidden && !appMenu.contains(event.target) && !menuButton.contains(event.target)) closeMenu();
 });
 document.addEventListener('keydown', (event) => {
+  if (event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey &&
+      (event.code === 'Space' || event.key === ' ')) {
+    event.preventDefault();
+    if (document.querySelector('dialog.calc-busy[open]')) return;
+    if (!$('error').hidden) $('errorOk').click();
+    const dialogs = [...document.querySelectorAll('dialog[open]')];
+    let remaining = dialogs.length;
+    for (const dialog of dialogs) {
+      dialog.addEventListener('close', () => {
+        if (--remaining === 0) queueMicrotask(() => $('search').focus());
+      }, { once: true });
+    }
+    dialogs.reverse().forEach((dialog) => dialog.close());
+    closeMenu();
+    if (!dialogs.length) $('search').focus();
+    return;
+  }
   if (event.key === 'Escape' && !appMenu.hidden) {
     closeMenu();
     menuButton.focus();

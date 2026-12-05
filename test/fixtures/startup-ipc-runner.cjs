@@ -88,6 +88,7 @@ require('../../src/main');
     assert.equal(await splash.webContents.executeJavaScript('document.querySelector("h1 span").textContent'), 'Macro');
     assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.querySelector("h1 span")).color'), 'rgb(183, 90, 255)');
     assert.equal(await splash.webContents.executeJavaScript('document.querySelectorAll("#numbers .number").length'), 20);
+    assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.body, "::before").animationName'), 'neon-spin');
     if (mode === 'phrases-error' || mode === 'phrases-empty') {
       await waitFor(async () => (await splash.webContents.executeJavaScript('document.querySelector("#phrase").textContent')).includes('No se pudieron cargar'), 'error de mensajes');
     } else {
@@ -105,6 +106,7 @@ require('../../src/main');
           features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
         });
         assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.querySelector("#numbers")).display'), 'none');
+        assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.body, "::before").animationName'), 'none');
         await splash.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [] });
         splash.webContents.debugger.detach();
         const first = await splash.webContents.executeJavaScript('document.querySelector("#phrase").textContent');

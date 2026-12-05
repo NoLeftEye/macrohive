@@ -62,6 +62,7 @@ app.on('browser-window-created', (_event, win) => {
       await workbook.xlsx.writeFile(file);
       await waitFor('!!document.querySelector("#sourceType") && !document.querySelector("#sourceType").disabled');
       await evaluate(`(() => {
+        document.querySelector('#sourceAdd').click();
         const type = document.querySelector('#sourceType');
         type.value = 'api'; type.dispatchEvent(new Event('change', { bubbles: true }));
         const input = document.querySelector('#apiUrl'); input.value = ${JSON.stringify(url)};
@@ -95,6 +96,7 @@ app.on('browser-window-created', (_event, win) => {
       await waitFor('document.querySelector("#sumRows .v")?.textContent === "2 de 3 filas"');
       await evaluate(`(() => {
         document.querySelector('[data-section="source"]').click();
+        document.querySelector('#sourceAdd').click();
         const type = document.querySelector('#sourceType'); type.value = 'excel';
         type.dispatchEvent(new Event('change', { bubbles: true }));
         document.querySelector('#pick').click();

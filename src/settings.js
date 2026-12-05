@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 
-const DEFAULT_SETTINGS = Object.freeze({ appearance: Object.freeze({ accentColor: '#007acc' }) });
+const DEFAULT_SETTINGS = Object.freeze({ appearance: Object.freeze({ accentColor: '#820263' }) });
 
 function validAccent(value) {
   return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);

@@ -62,6 +62,12 @@ app.whenReady().then(async () => {
       if (section === 'settings') assert.equal(await evaluate('document.querySelector("#section p")'), null);
     }
     await evaluate('document.querySelector(\'[data-section="source"]\').click()');
+    assert.equal(await evaluate('document.querySelector("#sourceDialog").open'), false);
+    await evaluate('document.querySelector("#sourceAdd").click()');
+    assert.equal(await evaluate('document.querySelector("#sourceDialog").open'), true);
+    await evaluate(`document.querySelector('#sourceType').dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', ctrlKey: true, bubbles: true }))`);
+    await waitFor('!document.querySelector("#sourceDialog").open && document.activeElement.id === "search"');
+    await evaluate('document.querySelector("#sourceAdd").click()');
     assert.equal(await evaluate('!!document.querySelector("#pick") && !document.querySelector("#apiForm")'), true);
     await evaluate('(() => { const s = document.querySelector("#sourceType"); s.value = "api"; s.dispatchEvent(new Event("change")); })()');
     assert.equal(await evaluate('!document.querySelector("#pick") && !!document.querySelector("#apiForm") && document.querySelector("#bodyField").hidden'), true);
@@ -312,6 +318,9 @@ app.whenReady().then(async () => {
     assert.equal(await evaluate('!!document.querySelector(".report-sheet")'), false);
     assert.match(await evaluate('document.querySelector(".logic-compatibility").textContent'), /Hoja ausente/);
     await evaluate('document.querySelector(\'[data-action="edit-groups"][data-index="0"]\').click()');
+    await evaluate(`document.querySelector('#logic-dialog').dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', ctrlKey: true, bubbles: true }))`);
+    await waitFor('!document.querySelector("#logic-dialog").open && document.activeElement.id === "search"');
+    await evaluate('document.querySelector(\'[data-action="edit-groups"][data-index="0"]\').click()');
     assert.equal(await evaluate('document.querySelector(\'#logic-dialog [data-field="sheet"]\').value'), 'Hoja ausente');
     assert.equal(await evaluate('document.querySelector(\'#logic-dialog [data-field="column"]\').value'), 'C.D');
     await evaluate('document.querySelector("#logic-dialog button[type=submit]").click()');
@@ -325,6 +334,7 @@ app.whenReady().then(async () => {
     assert.equal(JSON.parse((await evaluate('window.uiTest.exported()'))[1]).logics.length, 2);
 
     await evaluate('document.querySelector(\'[data-section="source"]\').click()');
+    await evaluate('document.querySelector("#sourceAdd").click()');
     const drop = `(() => {
       const event = new Event('drop', { bubbles: true, cancelable: true });
       Object.defineProperty(event, 'dataTransfer', { value: { files: [{}] } });
@@ -457,6 +467,7 @@ app.whenReady().then(async () => {
     await evaluate('document.querySelector(\'[data-section="excel"]\').click()');
     assert.equal(await evaluate('document.querySelector("#sumFolders .v").textContent'), '1 grupo');
     await evaluate('document.querySelector(\'[data-section="source"]\').click()');
+    await evaluate('document.querySelector("#sourceAdd").click()');
     await evaluate(drop);
     await waitFor('!!document.querySelector(".source-sheet-dialog[open]")');
     await evaluate(`(() => {

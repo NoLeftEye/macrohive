@@ -82,7 +82,7 @@ app.on('browser-window-created', (_event, win) => {
       assert.match(await evaluate('document.querySelector(".report-content").textContent'), /Abre una fuente de datos/);
       await evaluate('document.querySelector(\'[data-section="source"]\').click()');
       await waitFor('!document.querySelector("#pick").disabled');
-      await evaluate('document.querySelector("#pick").click()');
+      await evaluate('document.querySelector("#sourceAdd").click(); document.querySelector("#pick").click()');
       await waitFor('!!document.querySelector(".source-sheet-dialog[open]") || !document.querySelector("#error").hidden');
       assert.equal(await evaluate('document.querySelector("#error").hidden'), true,
         await evaluate('document.querySelector("#errorMsg").textContent'));
