@@ -2,6 +2,8 @@ const { app, BrowserWindow, dialog, ipcMain, utilityProcess } = require('electro
 const fs = require('fs/promises');
 const path = require('path');
 const { DEFAULT_SETTINGS, loadSettings, validColor, colorRole, writeSettings } = require('./settings');
+const ProjectState = require('./project-state');
+const ProjectFiles = require('./project-files');
 
 app.setName('Macrohive');
 if (process.platform === 'win32' && app.isPackaged) {
@@ -15,6 +17,15 @@ const pending = new Map();
 let settings;
 let settingsFile;
 let startup = null;
+let closingWindow = false;
+let closeAllowed = false;
+let projectStateQueue = Promise.resolve();
+
+function queueProjectState(operation) {
+  const task = projectStateQueue.then(operation, operation);
+  projectStateQueue = task.then(() => undefined, () => undefined);
+  return task;
+}
 
 function settingsError(error) {
   dialog.showErrorBox('Error de configuración', `No se pudo acceder a Macrohive.config.json: ${error.message}`);
@@ -84,6 +95,15 @@ function createWindow() {
     },
   });
   const mainWindow = win;
+  closingWindow = false;
+  closeAllowed = false;
+  mainWindow.on('close', (event) => {
+    if (closeAllowed || mainWindow.webContents.isLoadingMainFrame() || mainWindow.webContents.isCrashed()) return;
+    event.preventDefault();
+    if (closingWindow) return;
+    closingWindow = true;
+    mainWindow.webContents.send('project:flush-before-close');
+  });
   if (process.platform === 'win32') {
     mainWindow.webContents.on('render-process-gone', (_event, details) => {
       if (startup) failStartup(`El proceso de la interfaz terminó inesperadamente: ${details.reason}`);
@@ -94,6 +114,28 @@ function createWindow() {
     else console.error('No se pudo cargar la interfaz:', error);
   });
 }
+
+ipcMain.on('project:close-ready', async (event, error) => {
+  if (!win || win.isDestroyed() || event.sender !== win.webContents || !closingWindow) return;
+  if (error) {
+    const result = await dialog.showMessageBox(win, {
+      type: 'warning',
+      message: 'No se pudieron guardar los cambios del proyecto.',
+      detail: String(error),
+      buttons: ['Cancelar cierre', 'Cerrar sin guardar'],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    if (result.response !== 1) {
+      closingWindow = false;
+      if (win && !win.isDestroyed()) win.webContents.send('project:close-canceled');
+      return;
+    }
+  }
+  closeAllowed = true;
+  if (win && !win.isDestroyed()) win.close();
+});
 
 function finishStartup() {
   if (!startup || !startup.minimumElapsed || !startup.ready) return;
@@ -122,8 +164,8 @@ function failStartup(message) {
 
 function createStartup() {
   const splash = new BrowserWindow({
-    width: 500,
-    height: 500,
+    width: 548,
+    height: 548,
     center: true,
     show: false,
     frame: false,
@@ -131,7 +173,8 @@ function createStartup() {
     minimizable: false,
     maximizable: false,
     skipTaskbar: true,
-    backgroundColor: settings.appearance.colors.background.color,
+    transparent: true,
+    backgroundColor: '#00000000',
     icon: path.join(__dirname, '..', 'assets', 'Macrohive.ico'),
     webPreferences: {
       preload: path.join(__dirname, 'splash-preload.js'),
@@ -245,11 +288,71 @@ ipcMain.handle('api:test', async (_event, config) => {
 ipcMain.handle('project:open', async () => {
   try {
     const res = await request({ type: 'project-open', dir: projectDir() });
-    return { ok: true, sheets: res.sheets, sources: res.sources };
+    const projectState = await queueProjectState(() => ProjectState.loadProjectState(projectDir()));
+    return { ok: true, sheets: res.sheets, sources: res.sources, projectState };
   } catch (err) {
     return { ok: false, message: err.message };
   }
 });
+
+ipcMain.handle('project:save-logics', (_event, { logics, folders }) =>
+  queueProjectState(() => ProjectState.saveLogics(projectDir(), logics, folders)));
+ipcMain.handle('project:save-filters', (_event, sources) =>
+  queueProjectState(() => ProjectState.saveFilters(projectDir(), sources)));
+
+ipcMain.handle('project:confirm-replace', async () => {
+  const result = await dialog.showMessageBox(win, {
+    type: 'question',
+    message: '¿Deseas guardar el proyecto actual?',
+    detail: 'El proyecto actual será sustituido.',
+    buttons: ['Guardar', 'No guardar', 'Cancelar'],
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true,
+  });
+  return ['save', 'discard', 'cancel'][result.response];
+});
+
+ipcMain.handle('project:choose', async () => {
+  const result = await dialog.showOpenDialog(win, {
+    properties: ['openFile'],
+    filters: [{ name: 'Proyecto Macrohive', extensions: ['mhv'] }],
+  });
+  return result.canceled ? null : result.filePaths[0];
+});
+
+ipcMain.handle('project:save', async () => {
+  const result = await dialog.showSaveDialog(win, {
+    defaultPath: 'proyecto.mhv',
+    filters: [{ name: 'Proyecto Macrohive', extensions: ['mhv'] }],
+  });
+  if (result.canceled || !result.filePath) return false;
+  const file = path.extname(result.filePath) ? result.filePath : `${result.filePath}.mhv`;
+  await queueProjectState(() => ProjectFiles.makeSnapshot(projectDir(), file, request));
+  return true;
+});
+
+ipcMain.handle('project:new', () => queueProjectState(() =>
+  ProjectFiles.replaceProject(projectDir(), null, request)));
+
+ipcMain.handle('project:import', (_event, file) => queueProjectState(async () => {
+  await ProjectFiles.assertManagedDirectory(projectDir());
+  const stage = await ProjectFiles.prepareArchive(projectDir(), file, request);
+  let result;
+  let failure;
+  try {
+    result = await ProjectFiles.replaceProject(projectDir(), stage, request);
+  } catch (error) {
+    failure = error;
+  }
+  try { await ProjectFiles.cleanStaging(stage); } catch (error) {
+    const message = `No se pudo limpiar ${stage}: ${error.message}`;
+    if (failure) failure.message += ` ${message}`;
+    else result.warning = result.warning ? `${result.warning} ${message}` : message;
+  }
+  if (failure) throw failure;
+  return result;
+}));
 
 ipcMain.handle('settings:get', () => settings);
 ipcMain.handle('settings:set-color', (_event, { role, color } = {}) => {

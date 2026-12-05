@@ -82,13 +82,23 @@ require('../../src/main');
     await waitFor(() => splash && splashShown && main, 'ventanas de inicio');
     assert.equal(main.isVisible(), false);
     assert.deepEqual(splash.getBounds(), splash.getContentBounds());
+    assert.deepEqual(splash.getContentSize(), [548, 548]);
     assert.equal(await splash.webContents.executeJavaScript('document.querySelector("img").naturalWidth > 0'), true);
     assert.equal(await splash.webContents.executeJavaScript('document.querySelector("#version").textContent'), `Versión ${app.getVersion()}`);
     assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.querySelector("img")).width'), '224px');
     assert.equal(await splash.webContents.executeJavaScript('document.querySelector("h1 span").textContent'), 'Macro');
-    assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.body).backgroundColor'), 'rgb(46, 41, 78)');
+    assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.body).backgroundColor'), 'rgba(0, 0, 0, 0)');
+    assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.querySelector("#splash")).backgroundColor'), 'rgb(46, 41, 78)');
+    assert.deepEqual(await splash.webContents.executeJavaScript(`(() => {
+      const panel = document.querySelector('#splash').getBoundingClientRect();
+      const close = document.querySelector('#close').getBoundingClientRect();
+      return { x: panel.x, y: panel.y, width: panel.width, height: panel.height,
+        closeInside: close.top >= panel.top && close.right <= panel.right };
+    })()`), { x: 24, y: 24, width: 500, height: 500, closeInside: true });
+    assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.querySelector("#splash")).getPropertyValue("-webkit-app-region")'), 'drag');
+    assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.querySelector("#close")).getPropertyValue("-webkit-app-region")'), 'no-drag');
     assert.equal(await splash.webContents.executeJavaScript('document.querySelectorAll("#numbers .number").length'), 20);
-    assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.body, "::before").animationName'), 'neon-spin');
+    assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.querySelector("#splash"), "::before").animationName'), 'neon-spin');
     if (mode === 'phrases-error' || mode === 'phrases-empty') {
       await waitFor(async () => (await splash.webContents.executeJavaScript('document.querySelector("#phrase").textContent')).includes('No se pudieron cargar'), 'error de mensajes');
     } else {
@@ -106,7 +116,25 @@ require('../../src/main');
           features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
         });
         assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.querySelector("#numbers")).display'), 'none');
-        assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.body, "::before").animationName'), 'none');
+        assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.querySelector("#splash"), "::before").animationName'), 'none');
+        assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.querySelector("#glow"), "::before").animationName'), 'none');
+        const image = await splash.webContents.capturePage();
+        const { width, height } = image.getSize();
+        const pixels = image.toBitmap();
+        const alpha = (x, y) => pixels[(y * width + x) * 4 + 3];
+        const marginX = Math.round(width * 24 / 548);
+        const marginY = Math.round(height * 24 / 548);
+        let glow = false;
+        for (let y = 0; y < height; y++) {
+          for (let x = 0; x < width; x++) {
+            if (x === 0 || y === 0 || x === width - 1 || y === height - 1) {
+              assert.equal(alpha(x, y), 0, 'el resplandor no debe alcanzar el borde de la ventana');
+            } else if ((x < marginX || x >= width - marginX || y < marginY || y >= height - marginY) && alpha(x, y) > 0) {
+              glow = true;
+            }
+          }
+        }
+        assert.ok(glow, 'el resplandor debe extenderse fuera del panel');
         await splash.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [] });
         splash.webContents.debugger.detach();
         const first = await splash.webContents.executeJavaScript('document.querySelector("#phrase").textContent');

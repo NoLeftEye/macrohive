@@ -6,6 +6,7 @@
   --bg2: color-mix(in srgb, var(--bg) 93%, var(--bg-shade));
   --bg3: color-mix(in srgb, var(--bg) 87%, var(--bg-shade));
   --hover: color-mix(in srgb, var(--bg) 77%, var(--bg-shade));
+  --row-hover: color-mix(in srgb, var(--bg) 70%, var(--bg-shade));
   --border: color-mix(in srgb, var(--bg) 68%, var(--fg));
   --stripe: color-mix(in srgb, var(--bg) 96%, var(--bg-shade));
   --accent-hover: color-mix(in srgb, var(--accent) 87%, var(--accent-shade));
@@ -258,7 +259,7 @@ body { display: flex; flex-direction: column; }
 .logic-table th { position: sticky; top: 0; z-index: 1; height: 28px; background: var(--bg2);
   border-bottom: 1px solid var(--border); text-align: left; }
 .logic-table tbody tr:nth-child(even) { background: var(--stripe); }
-.logic-table tbody tr:hover { background: var(--bg3); }
+.logic-table tbody tr:hover { background: var(--row-hover); outline: 1px solid var(--fg); outline-offset: -1px; }
 .logic-table .logic-grid-actions { width: 104px; padding: 0 4px; overflow: visible; }
 .logic-grid-actions .icon-button { width: 24px; height: 24px; }
 .logic-grid-actions .tooltip { left: auto; right: 0; transform: none; }
@@ -378,8 +379,8 @@ button.secondary:hover { background: var(--secondary-hover); }
 #rows { position: absolute; top: 0; left: 0; will-change: transform; }
 .row { display: flex; height: var(--row-h); line-height: var(--row-h); }
 .row:nth-child(even) { background: var(--stripe); }
-#rows .row:hover, .report-rows .row:hover { background: var(--bg3); }
-#rows .row:hover .cell.idx, .report-rows .row:hover .cell.idx { background: var(--bg3); }
+#rows .row:hover, .report-rows .row:hover { background: var(--row-hover); outline: 1px solid var(--fg); outline-offset: -1px; }
+#rows .row:hover .cell.idx, .report-rows .row:hover .cell.idx { background: var(--row-hover); }
 .cell { flex: none; width: 160px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; border-right: 1px solid var(--border); }
 .cell.num { text-align: right; color: var(--fg); }

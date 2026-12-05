@@ -52,7 +52,7 @@ app.whenReady().then(async () => {
     await evaluate('document.querySelector("#menu-button").click()');
     assert.equal(await evaluate('document.querySelector("#menu-button").getAttribute("aria-expanded")'), 'true');
     assert.deepEqual(await evaluate('[...document.querySelectorAll("#app-menu [role=menuitem]")].map(x => [x.textContent, x.disabled])'),
-      [['Nuevo Proyecto', true], ['Guardar Proyecto', true], ['Recargar origen de datos', true], ['Nuevo origen de datos', false]]);
+      [['Nuevo Proyecto', false], ['Guardar Proyecto', false], ['Abrir Proyecto', false], ['Recargar origen de datos', true], ['Nuevo origen de datos', false]]);
     assert.equal(await evaluate('document.querySelectorAll("#app-menu [role=separator]").length'), 1);
     await evaluate('document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))');
     assert.equal(await evaluate('document.querySelector("#app-menu").hidden'), true);
@@ -98,6 +98,49 @@ app.whenReady().then(async () => {
     await waitFor('document.querySelectorAll("#rows .row").length > 0');
     assert.equal(await evaluate('document.querySelector("#sumFolders .v").textContent'), '0 grupos');
     await checkHover('#rows .row');
+    await evaluate(`(() => {
+      const fixture = document.createElement('div');
+      fixture.id = 'hover-fixture';
+      fixture.innerHTML = '<table class="logic-table typing-table"><tbody><tr class="typing-selected"><td>Valor</td></tr></tbody></table>' +
+        '<div class="report-rows"><div class="row"><div class="cell idx">1</div><div class="cell">Valor</div></div></div>';
+      document.body.append(fixture);
+    })()`);
+    const rootStyle = await evaluate('document.documentElement.style.cssText');
+    const { root } = await win.webContents.debugger.sendCommand('DOM.getDocument');
+    for (const [background, foreground, shade] of [
+      ['#2e294e', '#ffffff', '#000000'],
+      ['#000000', '#ffffff', '#000000'],
+      ['#ffffff', '#000000', '#ffffff'],
+      ['#777777', '#ffffff', '#000000'],
+      ['#808080', '#000000', '#ffffff'],
+    ]) {
+      await evaluate(`(() => {
+        const style = document.documentElement.style;
+        style.setProperty('--bg', '${background}');
+        style.setProperty('--bg-text', '${foreground}');
+        style.setProperty('--bg-shade', '${shade}');
+      })()`);
+      for (const selector of ['#rows .row', '#hover-fixture tr', '#hover-fixture .report-rows .row']) {
+        const { nodeId } = await win.webContents.debugger.sendCommand('DOM.querySelector', { nodeId: root.nodeId, selector });
+        assert.ok(nodeId, `No se encontró ${selector}`);
+        assert.equal(await evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).outlineStyle`), 'none');
+        await win.webContents.debugger.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] });
+        const styles = await evaluate(`(() => {
+          const row = document.querySelector(${JSON.stringify(selector)});
+          const style = getComputedStyle(row);
+          const index = row.querySelector('.idx');
+          return { outline: style.outlineStyle, width: style.outlineWidth, color: style.outlineColor,
+            text: style.color, background: style.backgroundColor,
+            indexBackground: index && getComputedStyle(index).backgroundColor };
+        })()`);
+        assert.equal(styles.outline, 'solid');
+        assert.equal(styles.width, '1px');
+        assert.equal(styles.color, styles.text);
+        if (styles.indexBackground) assert.equal(styles.indexBackground, styles.background);
+        await win.webContents.debugger.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
+      }
+    }
+    await evaluate(`document.documentElement.style.cssText = ${JSON.stringify(rootStyle)}; document.querySelector('#hover-fixture').remove()`);
     const rowCount = await evaluate('document.querySelectorAll("#rows .row").length');
     assert.ok(rowCount < 100, `Se renderizaron ${rowCount} filas`);
     assert.equal(await evaluate('document.querySelectorAll("#tabs .tab").length'), 2);

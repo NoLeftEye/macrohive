@@ -14,6 +14,12 @@ let disposeSection = () => {};
 let applyActionFilters = null;
 let opening = false;
 let deferredRefresh = null;
+let projectStateReady = false;
+let projectWrites = Promise.resolve();
+let switchingProject = false;
+let switchingRefresh = null;
+let closingProject = false;
+let projectActionTask = Promise.resolve();
 const scheduleErrors = [];
 
 function showError(msg) {
@@ -33,6 +39,26 @@ function showScheduleError(message) {
   const dialog = document.querySelector('dialog[open]');
   if (dialog) dialog.addEventListener('close', () => queueMicrotask(flushScheduleErrors), { once: true });
   else flushScheduleErrors();
+}
+
+function persistProjectState() {
+  if (!projectStateReady) {
+    showScheduleError('No se guardaron los cambios: no se pudo cargar la configuración del proyecto.');
+    return;
+  }
+  const logics = JSON.parse(JSON.stringify(state.logics));
+  const folders = JSON.parse(JSON.stringify(state.folders));
+  const filters = [...state.dataFilters].map(([id, entries]) => ({ id, filters: entries }));
+  const snapshot = JSON.parse(JSON.stringify(filters));
+  const write = async () => {
+    await window.api.saveProjectLogics(logics, folders);
+    await window.api.saveProjectFilters(snapshot);
+  };
+  projectWrites = projectWrites.then(write, write).catch((error) => {
+    showScheduleError(`No se pudo guardar la configuración del proyecto: ${error.message}`);
+    throw error;
+  });
+  projectWrites.catch(() => {});
 }
 
 function updateStatus() {
@@ -56,6 +82,12 @@ function applySettings(settings) {
 function applyLoaded(res) {
   state.sheets = res.sheets;
   state.sources = res.sources || [];
+}
+
+function applyApiForm(config) {
+  for (const key of Object.keys(state.apiForm)) {
+    if (Object.hasOwn(config, key)) state.apiForm[key] = config[key];
+  }
 }
 
 async function loadFrom(loader) {
@@ -115,6 +147,7 @@ async function runCalculation(request, beforeRender) {
     state.dataSorts = [];
     applyLoaded(res);
     beforeRender?.();
+    if (beforeRender) persistProjectState();
   } finally {
     state.calcProgress = null;
     state.loading = false;
@@ -174,6 +207,10 @@ function refreshActiveSection() {
 }
 
 window.api.onScheduleEvent?.((event) => {
+  if (switchingProject && event.kind === 'updated') {
+    switchingRefresh = event;
+    return;
+  }
   if (event.kind === 'state') {
     state.refreshSchedules.set(event.sourceId, event);
     updateScheduleStatus();
@@ -217,11 +254,12 @@ function showSection(name, force = false, onInitialRender = null) {
   } else if (name === 'source') {
     disposeSection = mountSource(section, state, { showError, openPath, loadApi, refreshApi, updateStatus });
   } else if (name === 'logic') {
-    disposeSection = mountLogic(section, state, { showError, exportLogics });
+    disposeSection = mountLogic(section, state, { showError, exportLogics,
+      onChange: persistProjectState });
   } else if (name === 'reports') {
     disposeSection = mountReports(section, state);
   } else if (name === 'analysis') {
-    disposeSection = mountAnalysis(section, state);
+    disposeSection = mountAnalysis(section, state, persistProjectState);
   } else if (name === 'typing') {
     disposeSection = mountTyping(section, state, showError, () => {
       if (['excel', 'reports'].includes(activeSection)) showSection(activeSection, true);
@@ -308,6 +346,119 @@ menuButton.addEventListener('click', () => {
   const open = appMenu.hidden;
   appMenu.hidden = !open;
   menuButton.setAttribute('aria-expanded', String(open));
+});
+
+async function saveCurrentProject() {
+  if (!projectStateReady) throw new Error('No se pudo cargar la configuración del proyecto.');
+  persistProjectState();
+  await projectWrites;
+  return window.api.saveProject();
+}
+
+async function confirmProjectReplacement() {
+  if (!state.sources.length && !state.logics.length && !state.folders.length) return 'discard';
+  const choice = await window.api.confirmProjectReplacement();
+  if (choice === 'cancel') return 'cancel';
+  if (choice === 'save') return await saveCurrentProject() ? 'save' : 'cancel';
+  if (choice === 'discard') return 'discard';
+  throw new Error('La confirmación del proyecto no es válida.');
+}
+
+function applyProject(result) {
+  disposeSection();
+  disposeSection = () => {};
+  state.logics = result.projectState.logics;
+  state.folders = result.projectState.folders;
+  state.dataFilters = new Map(result.projectState.filters.map(({ id, filters }) => [id, filters]));
+  state.refreshSchedules.clear();
+  state.current = 0;
+  state.dataSorts = [];
+  state.selectedLogic = -1;
+  state.selectedReportName = null;
+  state.sourceType = result.sources[0]?.type || 'excel';
+  state.apiForm = { url: '', method: 'GET', auth: '', bodyEnabled: false, body: '', dataPath: '' };
+  if (state.sourceType === 'api') applyApiForm(result.sources[0].config);
+  applyLoaded(result);
+  projectStateReady = true;
+  state.loading = false;
+  showSection(state.sheets.length ? 'excel' : 'source', true);
+}
+
+async function projectAction(action) {
+  closeMenu();
+  if (opening || state.loading) {
+    showError('Espera a que termine la operación en curso.');
+    return;
+  }
+  opening = true;
+  state.loading = true;
+  document.querySelector('.workspace').inert = true;
+  menuButton.disabled = true;
+  $('search').disabled = true;
+  let replaced = false;
+  try {
+    if (!projectStateReady) throw new Error('No se pudo cargar la configuración del proyecto; corrígela antes de sustituirlo.');
+    if (action === 'save') {
+      await saveCurrentProject();
+      return;
+    }
+    const file = action === 'open' ? await window.api.chooseProject() : null;
+    if (action === 'open' && file === null) return;
+    const choice = await confirmProjectReplacement();
+    if (choice === 'cancel') return;
+    if (choice === 'discard') await projectWrites.catch(() => {});
+    else await projectWrites;
+    switchingProject = true;
+    const result = action === 'new' ? await window.api.newProject() : await window.api.importProject(file);
+    applyProject(result);
+    replaced = true;
+    if (result.warning) showScheduleError(result.warning);
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    switchingProject = false;
+    state.loading = false;
+    opening = false;
+    if (!replaced && switchingRefresh) {
+      state.dataSorts = [];
+      applyLoaded(switchingRefresh);
+      refreshActiveSection();
+    }
+    switchingRefresh = null;
+    if (!closingProject) {
+      document.querySelector('.workspace').inert = false;
+      menuButton.disabled = false;
+      $('search').disabled = false;
+    }
+  }
+}
+
+function startProjectAction(action) {
+  if (opening || closingProject) return;
+  projectActionTask = projectAction(action);
+}
+
+$('menu-new-project').addEventListener('click', () => startProjectAction('new'));
+$('menu-save-project').addEventListener('click', () => startProjectAction('save'));
+$('menu-open-project').addEventListener('click', () => startProjectAction('open'));
+window.api.onProjectCloseRequest?.(async () => {
+  closingProject = true;
+  document.querySelector('.workspace').inert = true;
+  menuButton.disabled = true;
+  $('search').disabled = true;
+  try {
+    await projectActionTask;
+    await projectWrites;
+    window.api.projectCloseReady(null);
+  } catch (error) {
+    window.api.projectCloseReady(error.message);
+  }
+});
+window.api.onProjectCloseCanceled?.(() => {
+  closingProject = false;
+  document.querySelector('.workspace').inert = false;
+  menuButton.disabled = false;
+  $('search').disabled = false;
 });
 $('menu-new-source').addEventListener('click', () => {
   closeMenu();
@@ -481,6 +632,7 @@ function mountExcel(section, onInitialRender = null) {
       if (token !== viewToken || signal.aborted || state.current !== index) return;
       if (isCurrent && !isCurrent()) throw new Error('La acción cambió antes de aplicar el filtro.');
       state.dataFilters.set(sourceId, filters);
+      if (!initial) persistProjectState();
       state.dataSorts[index] = sort;
       viewId = result ? result.viewId : null;
       visibleRowCount = result ? result.rowCount : state.sheets[index].rowCount;
@@ -645,9 +797,16 @@ async function init() {
     const res = await window.api.openProject?.();
     if (res?.ok) {
       applyLoaded(res);
+      const saved = res.projectState;
+      if (saved) {
+        state.logics = saved.logics;
+        state.folders = saved.folders;
+        state.dataFilters = new Map(saved.filters.map(({ id, filters }) => [id, filters]));
+      }
+      projectStateReady = true;
       if (res.sources?.length) {
         state.sourceType = res.sources[0].type;
-        if (res.sources[0].type === 'api') Object.assign(state.apiForm, res.sources[0].config);
+        if (res.sources[0].type === 'api') applyApiForm(res.sources[0].config);
       }
     } else if (res) {
       showError(res.message);

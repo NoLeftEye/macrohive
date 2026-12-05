@@ -92,6 +92,29 @@ app.on('browser-window-created', (_event, win) => {
       await waitFor('document.querySelector("#sumRows .v")?.textContent === "1 de 3 filas"');
       assert.match(await evaluate('document.querySelector("#rows").textContent'), /Alpha/);
       await evaluate('document.querySelector(\'.data-filter-list > summary\').click()');
+      assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('[data-action="remove-filter"]'), (button) => ({
+        label: button.getAttribute('aria-label'), tooltip: !!button.querySelector('[role="tooltip"]'), title: button.hasAttribute('title')
+      }))`), [
+        { label: 'Quitar filtro valor', tooltip: false, title: false },
+        { label: 'Quitar filtro nombre', tooltip: false, title: false },
+      ]);
+      win.webContents.debugger.attach('1.3');
+      await win.webContents.debugger.sendCommand('DOM.enable');
+      await win.webContents.debugger.sendCommand('CSS.enable');
+      const { root } = await win.webContents.debugger.sendCommand('DOM.getDocument');
+      const { nodeId } = await win.webContents.debugger.sendCommand('DOM.querySelector', {
+        nodeId: root.nodeId, selector: '[aria-label="Quitar filtro nombre"]',
+      });
+      assert.ok(nodeId);
+      const dimensions = () => evaluate(`(() => {
+        const items = document.querySelector('.data-filter-list .data-filter-items');
+        return [items.scrollWidth, items.scrollHeight, items.clientWidth, items.clientHeight];
+      })()`);
+      const beforeHover = await dimensions();
+      await win.webContents.debugger.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] });
+      assert.deepEqual(await dimensions(), beforeHover);
+      await win.webContents.debugger.sendCommand('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
+      win.webContents.debugger.detach();
       await evaluate('document.querySelector(\'[aria-label="Quitar filtro nombre"]\').click()');
       await waitFor('document.querySelector("#sumRows .v")?.textContent === "2 de 3 filas"');
       await evaluate(`(() => {

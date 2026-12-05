@@ -1,4 +1,4 @@
-function mountLogic(section, state, { showError, exportLogics }) {
+function mountLogic(section, state, { showError, exportLogics, onChange }) {
   const controller = new AbortController();
   const { signal } = controller;
   let mounted = true;
@@ -8,6 +8,14 @@ function mountLogic(section, state, { showError, exportLogics }) {
   const expandedFolders = new Set(state.folders.map((folder) => folder.id));
   let dragged = null;
   let dropTarget = null;
+  let savedState = JSON.stringify([state.logics, state.folders]);
+  function notifyChange() {
+    const current = JSON.stringify([state.logics, state.folders]);
+    if (current !== savedState) {
+      savedState = current;
+      onChange();
+    }
+  }
   section.className = 'logic-workspace';
   section.setAttribute('spellcheck', 'false');
   section.innerHTML = `
@@ -293,6 +301,7 @@ function mountLogic(section, state, { showError, exportLogics }) {
   }
 
   function render() {
+    notifyChange();
     renderList();
     renderEditor();
   }
@@ -603,6 +612,7 @@ function mountLogic(section, state, { showError, exportLogics }) {
           if (to >= 0 && to < logic[kind].length) logic[kind].splice(to, 0, ...logic[kind].splice(from, 1));
         }
       }
+      if (!mounted) notifyChange();
       if (mounted) {
         render();
         if (command === 'toggle-tree') list.querySelector('[data-action="toggle-tree"]').focus();
@@ -642,6 +652,7 @@ function mountLogic(section, state, { showError, exportLogics }) {
         if (state.selectedReportName === logic.name) state.selectedReportName = control.value.trim();
         logic.name = control.value.trim();
         control.value = logic.name;
+        notifyChange();
         renderList();
       } catch (error) {
         control.value = logic.name;

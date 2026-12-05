@@ -94,3 +94,17 @@ test('filtra la vista y programa refrescos API sin alterar reportes', async (t) 
   t.after(() => fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   await runElectronFixture('data-view-ipc-runner.cjs', { MACROHIVE_DATA_VIEW_TEST_DIR: directory });
 });
+
+test('guarda y abre proyectos con fuentes API y configuraciones', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'macrohive-project-ui-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  await runElectronFixture('project-ipc-runner.cjs', { MACROHIVE_PROJECT_TEST_DIR: directory });
+});
+
+test('termina las escrituras pendientes antes de cerrar', async (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'macrohive-project-close-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  await runElectronFixture('project-close-ipc-runner.cjs', { MACROHIVE_PROJECT_CLOSE_TEST_DIR: directory });
+  const document = JSON.parse(fs.readFileSync(path.join(directory, 'TEMP', 'logicas.json'), 'utf8'));
+  assert.equal(document.logics.length, 1);
+});

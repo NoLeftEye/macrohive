@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('api', {
   pickFile: async () => 'C:\\ejemplo.xlsx',
   pathForFile: () => 'C:\\ejemplo.xlsx',
   openProject: async () => ({ ok: true, sheets: [], sources: [] }),
+  saveProjectLogics: async () => {},
+  saveProjectFilters: async () => {},
   listExcelSheets: async () => ['Primera', 'Segunda'],
   loadExcel: (_path, names) => {
     loadCalls++;

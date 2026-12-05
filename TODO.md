@@ -1,19 +1,19 @@
 # Proyecto General
 
 ## Propuestas
-- Agregar la creación de columnas de calculo
+- Agregar la creación de columnas de calculo [HECHO]
   - Es decir que se pueda hacer (columnaX+columnaY) y la columna muestre el resultado
-- Nuevos Origines de datos
+- Nuevos Origines de datos [PENDIENTE]
   - Desde Consulta Mysql
 - Origenes de datos (API) capacidad de actualizarse cada cierto tiempo [HECHO]
   - Capacidad de congelar estados y guardar diferencias entre actualizaciones
 - Multiples origenes de datos (máximo de 3) [HECHO: Se aceptan 5]
-  - Capacidad de hacer Relación de datos [Pendiente]
+  - Capacidad de hacer Relación de datos [PENDIENTE]
     - Los datos deben ser cruzables con el mismo dato una relación tipo id - id
 
 ## Pendientes
 
-### Relaciones
+### Relaciones [Version PRO]
   - Se Agregará la vista "Relaciones"
     - A nivel lógico las relaciones funcionarán como "LEFT JOIN" de SQL
     - Crear una relación implica una correspondencia directa entre 2 columnas de distintas fuentes de datos
@@ -34,7 +34,7 @@
       - Seleccionar una <fuente de datos> en el "Mapa" hará que su linea cambie de color al color del tema de la aplicación
     - Solo se permitirán 4 relaciones por proyecto
 
-### Vistas
+### Vistas [Version PRO]
   - Se Agregará la vista "Vistas"
     - Los elementos de "Vistas" serán configurados en base a las "Relaciones" configuradas en el proyecto
     - Solo se permitirán 4 "Vistas" por proyecto
@@ -47,22 +47,9 @@
         - Recordemos que estas se guardan en BD, traermos el dato como esté almacenado
 
 
-### Guardado de proyecto
-  - Las configuraciones
-    - Las lógicas y analisis tendrán su propio archivo JSON en "TEMP" la aplicación debe cargarlas si existen
-    - Revisar las configuraciones pertinentes en el proyecto, aquellas que no existan en BD, y solo vivan en "memoria" tendrán que tener su respectivo JSON, para poder realizar los procesos de guardado/carga
-    - Se implementarán las opciones en el menú hamburguesa
-      - "Nuevo Proyecto" Ofrece guardar el que se está trabajando (si es que hubiese uno), y luego procederá a limpiar la carpeta "TEMP" para sustituirla por un proyecto vacio
-      - "Guardar Proyecto" comprimirá el contenido de la carpeta "TEMP" y generará un archivo con extencion mhv
-      - Las configuraciones de las <fuentes de datos> de APIs deben ser guardados para poder ser abiertos en la carga de los archivos "mhv", y con esto se conserve la capacidad de "Actualizar"
-        - Si una <fuente de datos> del tipo API tiene Authorization Header, tendrá que guardarse para usarse
-          - Se implementará un guardado sencillo, la proteccion y secrecía del dato es completamente responsabilidad del usuario
-    - Se agregará la opción "Abrir Proyecto" al menú hamburguesa
-      - Permitirá seleccionar un archivo con terminación "mhv"
-        - Esto extraerá el contenido del archivo "mhv" en la carpeta "TEMP" del proyecto y cargará el nuevo contenido
 
 # Pendientes Sobre los avances
-- Cambiar la terminología de "Hoja" en la vista de "Tipado de datos", por "Fuente de datos"
-- Poder cambiar de "número" a "Fecha", usando el mismo principio de "Excel"
-- Vista de datos: Despliegue de filtros aplicados, genera scrollbars, revisar espacios (agregar más ancho de ser necesario), evitar scrollbars horizontales, dejar el vertical
-- Vista "Análisis" el "Modal" de Agregar no tiene espacio suficiente entre sus inputs y el borde del modal, revisar espacios
+- Cambiar la terminología de "Hoja" en la vista de "Tipado de datos", por "Fuente de datos" [ATENDIDO]
+- Poder cambiar de "número" a "Fecha", usando el mismo principio de "Excel" [ATENDIDO]
+- Vista de datos: Despliegue de filtros aplicados, genera scrollbars, revisar espacios (agregar más ancho de ser necesario), evitar scrollbars horizontales, dejar el vertical [ATENDIDO]
+- Vista "Análisis" el "Modal" de Agregar no tiene espacio suficiente entre sus inputs y el borde del modal, revisar espacios [ATENDIDO]

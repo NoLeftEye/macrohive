@@ -2,7 +2,7 @@ function mountDataToolbar(section, state, { applyFilters, refreshApi, showError,
   let controls = null;
   const toolbar = section.querySelector('#dataToolbar');
 
-  function iconButton(label, icon, action) {
+  function iconButton(label, icon, action, showTooltip = true) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'icon-button';
@@ -11,11 +11,14 @@ function mountDataToolbar(section, state, { applyFilters, refreshApi, showError,
     const symbol = document.createElement('span');
     symbol.className = `codicon codicon-${icon}`;
     symbol.setAttribute('aria-hidden', 'true');
-    const tooltip = document.createElement('span');
-    tooltip.className = 'tooltip';
-    tooltip.setAttribute('role', 'tooltip');
-    tooltip.textContent = label;
-    button.append(symbol, tooltip);
+    button.append(symbol);
+    if (showTooltip) {
+      const tooltip = document.createElement('span');
+      tooltip.className = 'tooltip';
+      tooltip.setAttribute('role', 'tooltip');
+      tooltip.textContent = label;
+      button.append(tooltip);
+    }
     return button;
   }
 
@@ -117,7 +120,7 @@ function mountDataToolbar(section, state, { applyFilters, refreshApi, showError,
       const row = document.createElement('div');
       const text = document.createElement('span');
       text.textContent = `${filter.column} ${filter.operator} ${filter.value}`;
-      const remove = iconButton(`Quitar filtro ${filter.column}`, 'close', 'remove-filter');
+      const remove = iconButton(`Quitar filtro ${filter.column}`, 'close', 'remove-filter', false);
       remove.addEventListener('click', () =>
         applyFilters(filters.filter((_, i) => i !== index)).catch((error) => showError(error.message)), { signal });
       row.append(text, remove); items.append(row);

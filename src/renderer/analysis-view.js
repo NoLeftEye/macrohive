@@ -131,7 +131,7 @@ const AnalysisCharts = (() => {
   return { MAX_POINTS, names, points, render };
 })();
 
-function mountAnalysis(section, state) {
+function mountAnalysis(section, state, onChange) {
   const controller = new AbortController();
   const { signal } = controller;
   let mounted = true;
@@ -215,7 +215,7 @@ function mountAnalysis(section, state) {
         edit.addEventListener('click', () => openDialog(logic, index));
         remove.addEventListener('click', () => {
           if (!window.confirm(`¿Eliminar el análisis "${analysis.name}"?`)) return;
-          logic.analyses.splice(index, 1); renderCards();
+          logic.analyses.splice(index, 1); onChange(); renderCards();
         });
         heading.append(title, edit, remove);
         const context = document.createElement('p'); context.className = 'analysis-context';
@@ -351,6 +351,7 @@ function mountAnalysis(section, state) {
       if (!logic.analyses) logic.analyses = [];
       if (existing) logic.analyses[editIndex] = config;
       else logic.analyses.push(config);
+      onChange();
       dialog.close(); renderCards();
     });
     dialog.addEventListener('close', () => { request++; dialog.remove(); }, { once: true });

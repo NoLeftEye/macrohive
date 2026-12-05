@@ -4,12 +4,14 @@ const ReportEngine = require('./report-engine');
 const ReportExport = require('./report-export');
 const { sortRows } = require('./sort');
 const Db = require('./db');
-const { fetchApiSheet, testApi, ApiSourceError } = require('./api-source');
+const { fetchApiSheet, testApi, normalizeConfig, ApiSourceError } = require('./api-source');
 const Typing = require('./typing');
 const TypingDocument = require('./typing-document');
 const { createDataView } = require('./data-view');
 const { RefreshScheduler } = require('./refresh-scheduler');
 const Calculated = require('./calculated');
+const Database = require('better-sqlite3');
+const path = require('node:path');
 
 let db = null;
 let data = null;
@@ -83,10 +85,87 @@ process.parentPort.on('message', async ({ data: msg }) => {
       const result = await queueLoad(() => {
         scheduler.stopAll();
         if (db) db.close();
+        db = null;
         db = Db.openProject(msg.dir);
         return hydrateFromProject();
       });
       process.parentPort.postMessage({ id: msg.id, type: 'loaded', ...result });
+    } else if (msg.type === 'project-close') {
+      scheduler.stopAll();
+      await queueLoad(() => {
+        scheduler.stopAll();
+        if (db) db.close();
+        db = null;
+        data = null;
+        original = null;
+        report = null;
+        dataView = null;
+        sortedSheets = new Map();
+        revision++;
+      });
+      process.parentPort.postMessage({ id: msg.id, type: 'project-closed' });
+    } else if (msg.type === 'project-backup') {
+      await queueLoad(async () => {
+        if (!db) throw new Error('El proyecto no está abierto.');
+        await db.backup(msg.filePath);
+      });
+      process.parentPort.postMessage({ id: msg.id, type: 'project-backed-up' });
+    } else if (msg.type === 'project-validate') {
+      const candidate = new Database(path.join(msg.dir, 'proyecto'), { readonly: true, fileMustExist: true });
+      try {
+        candidate.pragma('trusted_schema = OFF');
+        const integrity = candidate.pragma('integrity_check', { simple: true });
+        if (integrity !== 'ok') throw new Error('La base de datos del proyecto está dañada.');
+        const tables = candidate.prepare("SELECT name, type, sql FROM sqlite_master WHERE name IN ('meta', 'sheets', 'rows', 'sources')").all();
+        if (tables.length !== 4 || tables.some((table) => table.type !== 'table' ||
+            !/^CREATE\s+TABLE\s/i.test(table.sql))) {
+          throw new Error('La base de datos del proyecto no tiene la estructura esperada.');
+        }
+        const version = candidate.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
+        if (!version || version.value !== '3') throw new Error('La versión de la base de datos no es compatible.');
+        const sheets = Db.loadDataset(candidate);
+        const sources = Db.getSources(candidate);
+        const rowCount = candidate.prepare('SELECT count(*) AS count FROM rows').get().count;
+        const sourceCount = candidate.prepare('SELECT count(*) AS count FROM sources').get().count;
+        if (sheets.length !== sources.length || sources.length !== sourceCount ||
+            sheets.reduce((sum, sheet) => sum + sheet.rows.length, 0) !== rowCount ||
+            candidate.pragma('foreign_key_check').length || sheets.some((sheet, i) =>
+          sheet.name !== sources[i].name || sheet.rows.length !== sources[i].rowCount)) {
+          throw new Error('Los datos y las fuentes del proyecto no coinciden.');
+        }
+        sheets.forEach((sheet, index) => {
+          const source = sources[index];
+          if (!Number.isSafeInteger(source.id) || source.id < 1 || !['excel', 'api'].includes(source.type) ||
+              !source.config || typeof source.config !== 'object' || Array.isArray(source.config) ||
+              typeof sheet.name !== 'string' || !Array.isArray(sheet.headers) ||
+              !sheet.headers.every((header) => typeof header === 'string') ||
+              sheet.rows.some((row) => !Array.isArray(row) || row.length !== sheet.headers.length) ||
+              (sheet.columnTypes && (!Array.isArray(sheet.columnTypes) ||
+                sheet.columnTypes.length !== sheet.headers.length ||
+                !sheet.columnTypes.every((type) => type === null || Typing.TYPES.includes(type)))) ||
+              (sheet.calculated && (!Array.isArray(sheet.calculated) ||
+                sheet.calculated.length !== sheet.headers.length ||
+                !sheet.calculated.every((column) => column === null ||
+                  (column && typeof column === 'object' && typeof column.formula === 'string'))))) {
+            throw new Error('La estructura de los datos del proyecto no es válida.');
+          }
+          if (source.type === 'api') {
+            const config = source.config;
+            if (typeof config.url !== 'string' || typeof config.method !== 'string' ||
+                (config.auth != null && typeof config.auth !== 'string') ||
+                (config.body != null && typeof config.body !== 'string') ||
+                (config.dataPath != null && typeof config.dataPath !== 'string')) {
+              throw new Error('La configuración de la fuente API no es válida.');
+            }
+            normalizeConfig(config);
+          }
+          const typed = sheet.columnTypes ? Typing.apply(sheet, sheet.columnTypes) : sheet;
+          Calculated.numericFlags(typed);
+        });
+      } finally {
+        candidate.close();
+      }
+      process.parentPort.postMessage({ id: msg.id, type: 'project-validated' });
     } else if (msg.type === 'excel-sheets') {
       process.parentPort.postMessage({ id: msg.id, type: 'excel-sheets', sheets: await listExcelSheets(msg.filePath) });
     } else if (msg.type === 'load' || msg.type === 'load-api' || msg.type === 'refresh-api') {
@@ -179,43 +258,47 @@ process.parentPort.on('message', async ({ data: msg }) => {
     } else if (msg.type === 'typing-export') {
       process.parentPort.postMessage({ id: msg.id, type: 'typing-export', document: TypingDocument.makeDocument(original) });
     } else if (msg.type === 'typing-import') {
-      if (msg.revision !== revision) throw new Error('Los datos cambiaron. Actualiza el tipado.');
-      const { types, converted } = TypingDocument.prepareImport(msg.text, original);
-      Db.saveAllColumnTypes(db, types);
-      original.forEach((sheet, index) => { sheet.columnTypes = types[index]; });
-      data = converted;
-      report = null;
-      dataView = null;
-      sortedSheets = new Map();
-      revision++;
-      process.parentPort.postMessage({ id: msg.id, type: 'typing-applied', revision, sheets: sheetsMeta() });
+      await queueLoad(() => {
+        if (msg.revision !== revision) throw new Error('Los datos cambiaron. Actualiza el tipado.');
+        const { types, converted } = TypingDocument.prepareImport(msg.text, original);
+        Db.saveAllColumnTypes(db, types);
+        original.forEach((sheet, index) => { sheet.columnTypes = types[index]; });
+        data = converted;
+        report = null;
+        dataView = null;
+        sortedSheets = new Map();
+        revision++;
+        process.parentPort.postMessage({ id: msg.id, type: 'typing-applied', revision, sheets: sheetsMeta() });
+      });
     } else if (msg.type === 'typing-apply') {
-      const sheet = original && original[msg.sheet];
-      if (!sheet || msg.revision !== revision) throw new Error('Los datos cambiaron. Actualiza el tipado.');
-      if (!Number.isSafeInteger(msg.column) || msg.column < 0 || msg.column >= sheet.headers.length ||
-          (msg.columnType !== null && !Typing.TYPES.includes(msg.columnType))) {
-        throw new Error('La solicitud de tipado no es válida.');
-      }
-      if (Calculated.lockedColumns(sheet).has(msg.column)) {
-        throw new Error(`El tipo de ${JSON.stringify(sheet.headers[msg.column])} no se puede cambiar: es una columna calculada o se usa en una.`);
-      }
-      const types = [...(sheet.columnTypes || sheet.headers.map(() => null))];
-      if (msg.columnType !== null) {
-        const info = Typing.profileColumn(sheet, msg.column);
-        if (!info.compatible.includes(msg.columnType)) {
-          throw new Error(`Tipado incompatible en ${JSON.stringify(sheet.headers[msg.column])}.`);
+      await queueLoad(() => {
+        const sheet = original && original[msg.sheet];
+        if (!sheet || msg.revision !== revision) throw new Error('Los datos cambiaron. Actualiza el tipado.');
+        if (!Number.isSafeInteger(msg.column) || msg.column < 0 || msg.column >= sheet.headers.length ||
+            (msg.columnType !== null && !Typing.TYPES.includes(msg.columnType))) {
+          throw new Error('La solicitud de tipado no es válida.');
         }
-      }
-      types[msg.column] = msg.columnType;
-      const converted = Typing.apply(sheet, types);
-      Db.saveColumnTypes(db, msg.sheet, types);
-      sheet.columnTypes = types;
-      data[msg.sheet] = converted;
-      report = null;
-      dataView = null;
-      sortedSheets = new Map();
-      revision++;
-      process.parentPort.postMessage({ id: msg.id, type: 'typing-applied', revision, sheets: sheetsMeta() });
+        if (Calculated.lockedColumns(sheet).has(msg.column)) {
+          throw new Error(`El tipo de ${JSON.stringify(sheet.headers[msg.column])} no se puede cambiar: es una columna calculada o se usa en una.`);
+        }
+        const types = [...(sheet.columnTypes || sheet.headers.map(() => null))];
+        if (msg.columnType !== null) {
+          const info = Typing.profileColumn(sheet, msg.column);
+          if (!info.compatible.includes(msg.columnType)) {
+            throw new Error(`Tipado incompatible en ${JSON.stringify(sheet.headers[msg.column])}.`);
+          }
+        }
+        types[msg.column] = msg.columnType;
+        const converted = Typing.apply(sheet, types);
+        Db.saveColumnTypes(db, msg.sheet, types);
+        sheet.columnTypes = types;
+        data[msg.sheet] = converted;
+        report = null;
+        dataView = null;
+        sortedSheets = new Map();
+        revision++;
+        process.parentPort.postMessage({ id: msg.id, type: 'typing-applied', revision, sheets: sheetsMeta() });
+      });
     } else if (msg.type === 'rows') {
       const sheet = data && data[msg.sheet];
       if (!sheet || !Number.isSafeInteger(msg.start) || msg.start < 0 ||

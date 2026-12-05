@@ -41,6 +41,9 @@ virtualizada.
 | [`assets/Macrohive.ico`](assets/Macrohive.ico), [`assets/Macrohive.png`](assets/Macrohive.png) y [`assets/WaitPhrases`](assets/WaitPhrases) | Icono de Windows, logo y frases de la pantalla de inicio. |
 | [`src/main.js`](src/main.js) | Ciclo de vida y ventana Electron (incluido el overlay nativo en Windows), directorio del proyecto, diálogo de archivos, manejadores IPC y coordinación del proceso de análisis. |
 | [`src/settings.js`](src/settings.js) | Roles de color, contraste, migración, validación y escritura atómica de `Macrohive.config.json`. |
+| [`src/project-state.js`](src/project-state.js) | Validación, lectura y escritura atómica de lógicas, análisis y filtros del proyecto. |
+| [`src/project-archive.js`](src/project-archive.js) | Creación y validación streaming de archivos ZIP `.mhv`. |
+| [`src/project-files.js`](src/project-files.js) | Instantáneas, archivos temporales y sustitución recuperable del directorio de proyecto. |
 | [`src/preload.js`](src/preload.js) | Puente que expone `window.api` a la interfaz mediante `contextBridge`. |
 | [`src/splash-preload.js`](src/splash-preload.js) | Puente aislado para solicitar las frases del splash. |
 | [`src/renderer/index.html`](src/renderer/index.html) | Estructura persistente, navegación, campo de búsqueda y política de seguridad de contenido. |
@@ -79,6 +82,7 @@ virtualizada.
 | [`test/data-view.test.js`](test/data-view.test.js) | Pruebas de filtros y programación de refresco. |
 | [`test/typing.test.js`](test/typing.test.js) | Pruebas de conversiones, precisión decimal, fechas y documentos de tipado. |
 | [`test/calculated.test.js`](test/calculated.test.js) | Pruebas de fórmulas, dependencias, persistencia y reconstrucción de columnas calculadas. |
+| [`test/project-state.test.js`](test/project-state.test.js), [`test/project-archive.test.js`](test/project-archive.test.js) y [`test/project-files.test.js`](test/project-files.test.js) | Persistencia de configuraciones, formato ZIP y recuperación del proyecto. |
 | [`test/ui.test.js`](test/ui.test.js) y [`test/fixtures`](test/fixtures) | Pruebas de interfaz Electron y de importación/exportación mediante IPC. |
 | [`.gitignore`](.gitignore) | Exclusiones de Git, incluidas `node_modules` y `.env`. |
 
@@ -119,7 +123,8 @@ privilegiadas mediante el puente de `preload.js`, no importando módulos de Node
 
 1. Al iniciar, `renderer.js` llama a `openProject()`. `main.js` abre el proceso
    auxiliar y este abre SQLite en `TEMP/proyecto` (o en
-   `MACROHIVE_PROJECT_DIR` si está definida), recupera las fuentes y sus datos.
+   `MACROHIVE_PROJECT_DIR` si está definida), recupera las fuentes, sus datos,
+   lógicas, análisis y filtros guardados.
    Si no hay datos, se muestra Origen de datos; si hay, Vista de datos.
 2. Para Excel, el usuario elige un `.xlsx` con el diálogo o lo arrastra a la
    ventana. `pickFile()` o `pathForFile(file)` obtiene la ruta y
@@ -172,8 +177,9 @@ privilegiadas mediante el puente de `preload.js`, no importando módulos de Node
 
 La barra lateral mantiene una sola sección montada: Origen de datos, Tipado de
 datos, Vista de datos, Lógicas, Reportes, Configuración o Análisis. El campo
-superior ejecuta acciones, no búsquedas de texto. El menú junto al título permite abrir Origen de datos;
-las demás acciones están pendientes y deshabilitadas.
+superior ejecuta acciones, no búsquedas de texto. El menú junto al título permite
+crear, guardar y abrir proyectos, y abrir Origen de datos; Recargar origen de
+datos permanece deshabilitado.
 Al salir de la vista de datos se desmonta su DOM, se retiran sus escuchadores, se cancela
 el renderizado programado y se invalida cualquier respuesta pendiente; además,
 se vacía la caché de bloques del renderer. Se conserva el dataset en el worker,
@@ -185,7 +191,9 @@ en otras plataformas se conserva la barra de título nativa.
 En Windows el proceso principal muestra una ventana de inicio independiente sin
 marco, desplazable y con botón de cierre. Esta muestra el logo y
 `app.getVersion()`, mientras la ventana principal permanece oculta.
-El splash muestra un borde neón animado y rota aleatoriamente las líneas no vacías de `assets/WaitPhrases`
+El splash conserva un área de contenido de 500 × 500 píxeles dentro de una
+ventana transparente de 548 × 548, con 24 píxeles por lado para el resplandor
+del borde neón animado. Rota aleatoriamente las líneas no vacías de `assets/WaitPhrases`
 cada 2,5 segundos, sin repetir la frase anterior cuando hay varias distintas;
 informa si no puede cargar el archivo. Los números decorativos se ocultan si
 el sistema solicita movimiento reducido; el borde permanece estático.
@@ -225,8 +233,8 @@ vacíos van al final en ambas direcciones y los empates mantienen el orden origi
 La barra inferior muestra el tipo de la fuente y un cuadro desplegable con el
 archivo o URL. La barra superior permite filtrar la hoja activa por columna,
 operador y literal: los filtros se combinan con Y y usan exactamente las reglas
-de comparación y tipado del motor de reportes. Se conservan por `source.id`
-solo durante la sesión y no afectan los datos persistidos, reportes ni análisis.
+de comparación y tipado del motor de reportes. Se guardan por `source.id` en el
+proyecto y no afectan los datos de origen, reportes ni análisis.
 El worker prepara una vista filtrada y ordenada, devuelve su identificador y
 conteo y pagina bloques de hasta 200 filas; un cambio de datos o tipado la
 invalida. La numeración corresponde a la vista, no al índice original. Un
@@ -353,9 +361,9 @@ mismo grupo y sus agrupaciones, medidas y filtros se editan de forma independien
 Cada fila de las tablas permite editar o quitar su elemento. La barra inferior de Lógicas muestra la cantidad de grupos de proyecto, además
 de las lógicas y los datos de la hoja activa.
 
-Las lógicas y la selección se guardan en el estado de `renderer.js` durante la
-sesión; no se guardan automáticamente en disco. Al salir de la sección se
-desmontan su DOM y sus escuchadores, pero las lógicas permanecen en ese estado.
+Las lógicas y grupos se conservan en `renderer.js` y se guardan automáticamente
+en el JSON del proyecto junto con los análisis; la selección solo dura la sesión.
+Al salir de la sección se desmontan su DOM y sus escuchadores.
 `logic-view.js` edita los planos con los metadatos de hojas y encabezados;
 `logic-model.js` valida y comprueba referencias. La sección no solicita filas
 al worker ni procesa el origen de datos.
@@ -518,7 +526,12 @@ tipados se guardan como números de Excel y pueden perder precisión.
 | `scheduleApi(sourceId, seconds)` / `api:schedule` | Programa la fuente API con segundos enteros de 1 a 86400, o de 15 a 86400 si tiene columnas calculadas; `null` detiene la programación. |
 | `onScheduleEvent(callback)` / `api:schedule-event` | Notifica estado, tiempo restante, detención, errores, actualización con `sheets` y `sources`, o salida del worker. |
 | `testApi(config)` / `api:test` | Prueba la petición sin guardar el dataset; devuelve estado, duración, columnas/registros y candidatas, o un error. |
-| `openProject()` / `project:open` | Abre o crea la base SQLite y devuelve `{ ok: true, sheets, sources }`. Cada fuente incluye `id`, `type`, `config`, `loadedAt`, `name` y `rowCount`, alineada con `sheets`. |
+| `openProject()` / `project:open` | Abre o crea SQLite y devuelve `{ ok: true, sheets, sources, projectState }`, o `{ ok: false, message }`. `projectState` contiene `{ logics, folders, filters }`; cada filtro se agrupa por ID de fuente. |
+| `saveProjectLogics(logics, folders)` / `project:save-logics`; `saveProjectFilters(sources)` / `project:save-filters` | Validan y guardan atómicamente los JSON, con escrituras serializadas. |
+| `confirmProjectReplacement()` / `project:confirm-replace` | Ofrece guardar, descartar o cancelar y devuelve `save`, `discard` o `cancel`. |
+| `chooseProject()` / `project:choose`; `saveProject()` / `project:save` | Eligen archivo `.mhv` para abrir o guardar; el guardado devuelve `false` si se cancela. |
+| `newProject()` / `project:new`; `importProject(file)` / `project:import` | Sustituyen el proyecto por uno vacío o por el archivo validado y devuelven `{ sheets, sources, projectState, warning? }`. |
+| `onProjectCloseRequest`, `projectCloseReady`, `onProjectCloseCanceled` / `project:flush-before-close`, `project:close-ready`, `project:close-canceled` | Esperan las escrituras pendientes antes de cerrar y permiten cancelar si fallan. |
 | `startupReady()` / `startup:ready` | Notifica que el renderer principal terminó el arranque y preparó las primeras filas o mostró un error. En Windows permite cerrar el splash tras el mínimo de cinco segundos; el proceso principal verifica el emisor. |
 | `splashApi.getPhrases()` / `splash:phrases` | Lee el archivo UTF-8 de frases; el proceso principal acepta solo solicitudes del renderer principal del splash y propaga errores de lectura. |
 | `getSettings()` / `settings:get` | Devuelve la configuración de aplicación cargada al iniciar. |
@@ -544,14 +557,16 @@ tipados se guardan como números de Excel y pueden perder precisión.
 | `exportLogics(text)` / `logic:export` | Diálogo nativo y escritura UTF-8; devuelve `true` si guardó o `false` si se canceló. |
 | `confirmLogicReplacement()` / `logic:confirm-replace` | Canal heredado para confirmar reemplazo de lógicas; el flujo de fuentes ya no lo usa. |
 
-Entre `main.js` y `worker.js`, las solicitudes `project-open`, `excel-sheets`, `load`,
+Entre `main.js` y `worker.js`, las solicitudes `project-open`, `project-close`,
+`project-backup`, `project-validate`, `excel-sheets`, `load`,
 `load-api`, `refresh-api`, `schedule-refresh`, `test-api`, `rows`, `data-view`, `data-validate`, `data-view-rows`, `typing-profile`, `typing-apply`,
 `typing-import`, `typing-export`, `calc-add`, `calc-update`, `calc-remove`,
 `report`, `report-entries`, `report-summary`, `report-toggle` y `report-export`
 llevan un `id`. El worker responde con el mismo `id` y un tipo
 `progress`, `loaded`, `excel-sheets`, `tested`, `rows`, `data-view`, `data-validate`, `schedule-refresh`, `report`, `report-entries`,
 `report-summary`, `report-toggle`, `typing-profile`, `typing-applied`,
-`typing-export`, `report-export` o `error`. Los errores incluyen `message` y
+`typing-export`, `report-export`, `project-closed`, `project-backed-up`,
+`project-validated` o `error`. Los errores incluyen `message` y
 la marca `validation`; los eventos autónomos `schedule-event` no llevan `id`.
 Si el proceso auxiliar termina, el principal rechaza
 las solicitudes pendientes. El parser Excel devuelve
@@ -566,6 +581,28 @@ existente sin descartar datos ni tipados. Las operaciones de carga y sustitució
 son transaccionales y conservan las demás fuentes. La tabla `sources` conserva tipo,
 configuración y fecha de carga. Para API, esto incluye Authorization sin
 cifrado; la restauración de inicio lee SQLite y no vuelve a solicitar la API.
+
+### Persistencia y archivo de proyecto
+
+`logicas.json` usa `{ format: "macrohive-project-logics", version: 1, logics,
+folders }`; `filtros.json` usa `{ format: "macrohive-project-filters", version:
+1, sources: [{ id, filters }] }`. Se admiten archivos ausentes para proyectos
+anteriores, pero los archivos inválidos producen un error. El renderer serializa
+las escrituras y avisa si fallan; al cerrar espera los cambios pendientes.
+La selección, los órdenes de vista, los borradores y los temporizadores API no
+se guardan. La apariencia sigue siendo global, fuera del proyecto.
+
+`.mhv` es un ZIP con `manifest.json` (`format: "macrohive-project"`, `version:
+1`), `proyecto`, `logicas.json` y `filtros.json`. Se genera con una instantánea
+SQLite coherente con WAL y se publica mediante un archivo temporal; contiene
+datos y Authorization sin cifrar. Se rechazan entradas desconocidas,
+duplicadas, enlaces, rutas externas, CRC inválidos, JSON mayor de 10 MiB o base
+mayor de 8 GiB. La apertura valida el manifiesto, los JSON y la integridad y
+compatibilidad SQLite antes de sustituir. Nuevo y Abrir ofrecen guardar cuando
+hay fuentes, lógicas o grupos y respetan la cancelación. Se detienen las
+operaciones si el directorio contiene archivos ajenos o la base sigue en uso;
+si falla la activación se intenta restaurar una copia y, si no es posible,
+se informa su ubicación. No se consulta una API al abrir.
 
 ### Reglas del parser
 
@@ -591,6 +628,7 @@ cifrado; la restauración de inicio lee SQLite y no vuelve a solicitar la API.
 | Canales IPC, argumentos, metadatos, progreso o errores | Mantener sincronizados `renderer.js`, `preload.js`, `main.js` y, cuando corresponda, el protocolo de `worker.js` y la salida del parser. Una modificación en un extremo del contrato afecta a los demás. |
 | Retención de datos, solicitudes de filas o ciclo de vida del worker | `worker.js` y `main.js`; revisar también la caché y el renderizado en `renderer.js`. El worker conserva las filas hasta una nueva carga o su terminación. |
 | Ubicación, esquema o transacciones de persistencia | `main.js` (directorio del proyecto), `db.js`, `worker.js` y `test/source.test.js`; mantener sincronizada la descripción de restauración al inicio y reemplazo del dataset. |
+| Guardado y apertura de proyectos | `project-state.js`, `project-files.js`, `project-archive.js`, `worker.js`, `main.js`, `preload.js` y `renderer.js`; conservar la validación previa, recuperación y serialización, y probar los archivos y el flujo IPC de proyecto. |
 | Tipado, compatibilidad o documentos JSON de tipos | `typing-view.js`, `typing.js`, `typing-document.js`, `db.js`, `worker.js`, `main.js` y `preload.js`; revisar cálculos y presentación en `report-engine.js`, `sort.js`, `report-view.js` y `renderer.js`. Cubrir conversión, persistencia e IPC con `test/typing.test.js`, `test/source.test.js` y `test/fixtures/report-ipc-runner.cjs`. |
 | Fórmulas o columnas calculadas | `formula.js`, `calculated.js`, `db.js`, `worker.js`, `main.js`, `preload.js`, `data-toolbar.js`, `calc-dialog.js`, `renderer.js` y `typing-document.js`; revisar bloqueos de tipado, recálculo y límites de refresco API. Probar `test/calculated.test.js` y los flujos afectados. |
 | Editor, tablas, modales o expresiones de Lógicas | `logic-view.js` y `styles.css`; revisar el montaje y estado de sesión en `renderer.js` y los flujos de interfaz en `test/fixtures/ui-runner.cjs`. |

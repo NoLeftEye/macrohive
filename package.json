@@ -1,7 +1,7 @@
 {
   "name": "mci-auditor",
   "version": "0.9.0",
-  "description": "Analizador de archivos Excel",
+  "description": "Analizador de Información",
   "main": "src/main.js",
   "scripts": {
     "start": "electron-forge start",
@@ -15,9 +15,11 @@
   "type": "commonjs",
   "dependencies": {
     "@vscode/codicons": "^0.0.36",
+    "archiver": "^7.0.1",
     "better-sqlite3": "^13.2.0",
     "big.js": "^7.0.1",
-    "exceljs": "^3.4.0"
+    "exceljs": "^3.4.0",
+    "yauzl": "^3.2.0"
   },
   "devDependencies": {
     "@electron-forge/cli": "^8.0.1",

@@ -12,8 +12,18 @@ App Electron (tema oscuro) que carga hasta cinco fuentes de datos desde archivos
 - En la vista de datos y el resumen de Reportes, selecciona un encabezado para ordenar de forma ascendente, descendente o volver al orden original. El ordenamiento abarca todas las filas, no solo las visibles, y no modifica los datos originales ni el detalle del reporte.
 - En Windows se usan los controles nativos de ventana en una barra superior personalizada. El campo superior permite ejecutar acciones. **Ctrl + Espacio** lo enfoca y cierra los diálogos abiertos, lo que puede descartar borradores; durante un cálculo bloqueante el atajo no está disponible.
 - En Windows, al iniciar aparece una pantalla sin marco con el logo, la versión y frases de espera durante al menos cinco segundos. La aplicación se abre cuando el proyecto y las primeras filas visibles están listos; si la carga tarda más, la pantalla permanece abierta. Usa el botón de cierre para cancelar el inicio. Si falla la recuperación del proyecto o de las filas, la aplicación muestra el error.
-- En **Lógicas** se crean planos de agrupaciones, medidas y condiciones para las hojas del origen cargado. Se pueden importar o exportar individualmente o como documento; las lógicas viven en memoria durante la sesión.
+- En **Lógicas** se crean planos de agrupaciones, medidas y condiciones para las hojas del origen cargado. Se pueden importar o exportar individualmente o como documento; se guardan automáticamente en el proyecto junto con los análisis.
 - **Reportes** aplica cada lógica a las fuentes cargadas y muestra filas, agrupaciones y medidas por fuente. Agregar, sustituir o actualizar fuentes conserva las lógicas.
+
+## Proyectos
+
+El menú principal permite **Nuevo Proyecto**, **Guardar Proyecto** y **Abrir Proyecto**. Guardar pide cada vez el destino de un archivo `.mhv`. Antes de sustituir un proyecto con fuentes, lógicas o grupos, se ofrece guardarlo, descartarlo o cancelar; cancelar el guardado también cancela la sustitución.
+
+El archivo `.mhv` es un ZIP que contiene una copia de la base de datos, lógicas, análisis y filtros. Las fuentes API conservan su configuración y pueden actualizarse después de abrirlo; abrir no consulta las API. **Authorization y los demás datos se incluyen sin cifrar**: protege el archivo y decide con quién compartirlo. Las preferencias de apariencia, el orden y la selección visual y los refrescos programados no se incluyen.
+
+Los cambios de lógicas, análisis y filtros se guardan automáticamente en `TEMP`; al cerrar se espera a las escrituras pendientes. Si una configuración no puede leerse o guardarse, se informa el error. Los proyectos anteriores sin estos archivos se abren con lógicas y filtros vacíos.
+
+El archivo se valida antes de sustituir el proyecto actual. Se admiten hasta 8 GiB de base de datos y 10 MiB por archivo JSON descomprimido. No se puede guardar el `.mhv` dentro de `TEMP`; si el directorio contiene archivos ajenos, la operación se detiene sin eliminarlos. Si no es posible recuperar un proyecto después de un error, se muestra la ubicación de su copia de recuperación.
 
 ## Barra de acciones
 
@@ -28,7 +38,7 @@ Los nombres se buscan sin distinguir mayúsculas cuando no hay coincidencia exac
 
 ## Uso de la Vista de datos
 
-La barra inferior identifica la fuente como **EXCEL** o **API**; pulsa el indicador para ver el archivo o la URL. La barra superior permite agregar filtros por columna con `=`, `!=`, `<=`, `>=`, `>`, `<` y `~`; todos deben cumplirse. El selector muestra los filtros y permite quitarlos individualmente o todos juntos. Se conservan por fuente durante la sesión y afectan solo a esta vista, no a los datos guardados, las lógicas, los reportes ni los análisis. El conteo indica filas visibles y totales; la numeración corresponde a la vista filtrada y ordenada.
+La barra inferior identifica la fuente como **EXCEL** o **API**; pulsa el indicador para ver el archivo o la URL. La barra superior permite agregar filtros por columna con `=`, `!=`, `<=`, `>=`, `>`, `<` y `~`; todos deben cumplirse. El selector muestra los filtros y permite quitarlos individualmente o todos juntos. Se guardan por fuente en el proyecto y afectan solo a esta vista, no a los datos de origen, las lógicas, los reportes ni los análisis. El conteo indica filas visibles y totales; la numeración corresponde a la vista filtrada y ordenada.
 
 Para una API, **Refrescar API** consulta la configuración guardada. **Refresco programado** permite elegir entre 1 y 86400 segundos y detener la programación; el contador aparece junto al origen. Si la fuente tiene columnas calculadas, el mínimo es 15 segundos para el refresco manual y programado. La programación funciona al cambiar de sección y termina al cerrar o reabrir el proyecto. El siguiente intervalo comienza al terminar la petición anterior; si falla, se informa el error y se vuelve a intentar después del intervalo. Detenerla impide aplicar el resultado de una petición programada aún en curso. Al actualizar se descarta el tipado previo de esa fuente, salvo el tipo Número de las columnas calculadas reconstruidas; las demás fuentes y las lógicas se conservan. Si cambia una columna o el tipo y un filtro deja de ser válido, se informa el error y puede quitarse.
 
@@ -92,13 +102,13 @@ En columnas Original, los literales se convierten a número o booleano (`true`/`
 
 Al ordenar, los números, booleanos y textos se comparan dentro de su tipo, en ese orden ascendente; los textos usan orden español y comparación numérica. Los valores vacíos quedan al final en ambas direcciones y los empates conservan su orden original.
 
-Las lógicas y grupos no se guardan automáticamente. Al agregar, sustituir o actualizar fuentes permanecen en memoria; si cambian las columnas, las referencias incompatibles se indican para corregirlas.
+Las lógicas y grupos se guardan automáticamente en el proyecto. Al agregar, sustituir o actualizar fuentes se conservan; si cambian las columnas, las referencias incompatibles se indican para corregirlas.
 
 ## Uso de Análisis
 
 En **Análisis**, usa **Agregar análisis** para seleccionar una lógica, fuente, tipo de gráfica, categoría y medida. La vista previa muestra el resumen filtrado de la lógica; si hay varias agrupaciones, la etiqueta conserva también los demás valores de cada combinación. Sin agrupaciones se grafica el total. Hay gráficas de barras, líneas y pastel; cada tarjeta puede editarse o eliminarse y el selector de grupo filtra su visibilidad.
 
-Las gráficas usan hasta 500 combinaciones del resumen y requieren medidas numéricas no vacías; el pastel no admite valores negativos ni todos ceros. Los decimales se aproximan para dibujar, aunque la tabla muestra el valor original. Se informa si el resultado no puede graficarse. Los análisis se guardan con su lógica al exportarla y se recuperan al importarla; no incluyen datos, se recalculan con las fuentes actuales y no se guardan automáticamente. Si cambian las agrupaciones o medidas, edita los análisis afectados.
+Las gráficas usan hasta 500 combinaciones del resumen y requieren medidas numéricas no vacías; el pastel no admite valores negativos ni todos ceros. Los decimales se aproximan para dibujar, aunque la tabla muestra el valor original. Se informa si el resultado no puede graficarse. Los análisis se guardan automáticamente en el proyecto y con su lógica al exportarla; no incluyen datos y se recalculan con las fuentes actuales. Si cambian las agrupaciones o medidas, edita los análisis afectados.
 
 ```
 npm install

@@ -4,17 +4,23 @@ body {
   margin: 0;
   height: 100vh;
   overflow: hidden;
-  background: var(--splash-background, #2e294e);
+  background: transparent;
   color: var(--splash-text, #ffffff);
   font-family: "Segoe UI", sans-serif;
+}
+
+#splash {
+  position: absolute;
+  inset: 24px;
+  background: var(--splash-background, #2e294e);
   -webkit-app-region: drag;
 }
 
 @property --angle { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
 @keyframes neon-spin { to { --angle: 360deg; } }
-body::before, body::after {
+#splash::before, #glow::before {
   content: "";
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: 3;
   padding: 2px;
@@ -25,7 +31,15 @@ body::before, body::after {
   pointer-events: none;
   animation: neon-spin 3s linear infinite;
 }
-body::after { padding: 5px; filter: blur(6px); opacity: .7; }
+#glow {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  filter: blur(6px);
+  opacity: .7;
+  pointer-events: none;
+}
+#glow::before { padding: 5px; }
 
 #close {
   position: absolute;
@@ -48,7 +62,7 @@ body::after { padding: 5px; filter: blur(6px); opacity: .7; }
 main {
   position: relative;
   z-index: 1;
-  height: 100vh;
+  height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -86,5 +100,5 @@ p { margin: 8px 0 0; }
 
 @media (prefers-reduced-motion: reduce) {
   #numbers { display: none; }
-  body::before, body::after { animation: none; }
+  #splash::before, #glow::before { animation: none; }
 }
