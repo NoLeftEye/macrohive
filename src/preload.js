@@ -17,7 +17,7 @@ contextBridge.exposeInMainWorld('api', {
   openProject: () => ipcRenderer.invoke('project:open'),
   startupReady: () => ipcRenderer.send('startup:ready'),
   getSettings: () => ipcRenderer.invoke('settings:get'),
-  setAccentColor: (color) => ipcRenderer.invoke('settings:set-accent', color),
+  setAppearanceColor: (role, color) => ipcRenderer.invoke('settings:set-color', { role, color }),
   getRows: (sheet, start, count, sort = null) => ipcRenderer.invoke('excel:rows', { sheet, start, count, sort }),
   prepareDataView: (sheet, filters, sort = null, revision = null) =>
     ipcRenderer.invoke('data:view', { sheet, filters, sort, revision }),

@@ -12,10 +12,18 @@ const exportRecords = [];
 const pendingRows = [];
 const pendingReports = [];
 let reportCalls = 0;
+const settings = { appearance: { colors: {
+  background: { color: '#2e294e', textColor: '#ffffff' },
+  accent: { color: '#d90368', textColor: '#ffffff' },
+  secondary: { color: '#820263', textColor: '#ffffff' },
+  success: { color: '#7bf1a8', textColor: '#000000' },
+} } };
 
 contextBridge.exposeInMainWorld('api', {
-  getSettings: async () => ({ appearance: { accentColor: '#007acc' } }),
-  setAccentColor: async (accentColor) => ({ appearance: { accentColor } }),
+  getSettings: async () => settings,
+  setAppearanceColor: async (role, color) => ({ appearance: { colors: {
+    ...settings.appearance.colors, [role]: { color, textColor: '#ffffff' },
+  } } }),
   pickFile: async () => 'C:\\ejemplo.xlsx',
   pathForFile: () => 'C:\\ejemplo.xlsx',
   openProject: async () => ({ ok: true, sheets: [], sources: [] }),

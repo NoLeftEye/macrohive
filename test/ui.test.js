@@ -5,6 +5,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const Db = require('../src/worker/db');
+const { DEFAULT_SETTINGS } = require('../src/settings');
 
 async function runElectronFixture(name, extraEnv = {}, expectedExit = 0) {
   const electron = require('electron');
@@ -60,10 +61,10 @@ test('informa y termina cuando falla la lectura o escritura de la configuración
   const env = { MACROHIVE_SETTINGS_TEST_DIR: directory };
   await runElectronFixture('settings-ipc-runner.cjs', { ...env, MACROHIVE_SETTINGS_TEST_MODE: 'read-error' }, 1);
   assert.match(JSON.parse(fs.readFileSync(path.join(directory, 'messages.json'))).message, /lectura denegada/);
-  fs.writeFileSync(path.join(directory, 'Macrohive.config.json'), '{"appearance":{"accentColor":"#007acc"}}');
+  fs.writeFileSync(path.join(directory, 'Macrohive.config.json'), JSON.stringify(DEFAULT_SETTINGS));
   await runElectronFixture('settings-ipc-runner.cjs', { ...env, MACROHIVE_SETTINGS_TEST_MODE: 'write-error' }, 1);
   assert.match(JSON.parse(fs.readFileSync(path.join(directory, 'messages.json'))).message, /escritura denegada/);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(directory, 'Macrohive.config.json'))).appearance.accentColor, '#007acc');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(directory, 'Macrohive.config.json'))), DEFAULT_SETTINGS);
 });
 
 test('desmonta y restaura secciones durante cargas y renderizados', async () => {

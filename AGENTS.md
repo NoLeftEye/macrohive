@@ -40,7 +40,7 @@ virtualizada.
 | [`forge.config.js`](forge.config.js) | Configuración de empaquetado y formatos de distribución de Electron Forge. |
 | [`assets/Macrohive.ico`](assets/Macrohive.ico), [`assets/Macrohive.png`](assets/Macrohive.png) y [`assets/WaitPhrases`](assets/WaitPhrases) | Icono de Windows, logo y frases de la pantalla de inicio. |
 | [`src/main.js`](src/main.js) | Ciclo de vida y ventana Electron (incluido el overlay nativo en Windows), directorio del proyecto, diálogo de archivos, manejadores IPC y coordinación del proceso de análisis. |
-| [`src/settings.js`](src/settings.js) | Validación, carga y escritura atómica de `Macrohive.config.json`. |
+| [`src/settings.js`](src/settings.js) | Roles de color, contraste, migración, validación y escritura atómica de `Macrohive.config.json`. |
 | [`src/preload.js`](src/preload.js) | Puente que expone `window.api` a la interfaz mediante `contextBridge`. |
 | [`src/splash-preload.js`](src/splash-preload.js) | Puente aislado para solicitar las frases del splash. |
 | [`src/renderer/index.html`](src/renderer/index.html) | Estructura persistente, navegación, campo de búsqueda y política de seguridad de contenido. |
@@ -69,7 +69,7 @@ virtualizada.
 | [`src/worker/calculated.js`](src/worker/calculated.js) | Validación, cálculo, dependencias y reconstrucción de columnas calculadas. |
 | [`src/worker/api-source.js`](src/worker/api-source.js) | Origen API: valida configuración y respuesta, ejecuta y prueba peticiones HTTP/HTTPS, detecta rutas candidatas y convierte un arreglo JSON de objetos en una hoja. |
 | [`src/renderer/source-view.js`](src/renderer/source-view.js) | Vista Origen de datos: selector de tipo y formulario exclusivo Excel o API. |
-| [`src/renderer/settings-view.js`](src/renderer/settings-view.js) | Vista Configuración: grupos y selector de color de acento. |
+| [`src/renderer/settings-view.js`](src/renderer/settings-view.js) | Vista Configuración: selectores y vista previa de roles de color. |
 | [`test/settings.test.js`](test/settings.test.js) | Pruebas de creación, recuperación y errores del archivo de configuración. |
 | [`test/source.test.js`](test/source.test.js) | Pruebas de persistencia SQLite y del origen API. |
 | [`test/parser.test.js`](test/parser.test.js) | Pruebas del parser con archivos Excel generados durante las pruebas. |
@@ -200,13 +200,20 @@ ejecutable y el instalador Squirrel; el identificador de aplicación de Windows
 empaquetada coincide con el de sus accesos directos Squirrel. Linux y macOS
 conservan su comportamiento previo.
 
-Configuración muestra el grupo Apariencia y guarda el color de acento en
-`Macrohive.config.json`, junto al ejecutable empaquetado o en la raíz del
-proyecto en desarrollo. Al inicio se crea con `{"appearance":{"accentColor":"#007acc"}}`
-si no existe; un JSON inválido se restablece con aviso. Un error de lectura o
-escritura se informa y cierra la aplicación. El proceso principal valida y
-escribe la configuración atómicamente; el renderer aplica el color guardado
-mediante variables CSS. No depende de `MACROHIVE_PROJECT_DIR`.
+Configuración muestra el grupo Apariencia y guarda los roles de fondo
+(`#2e294e`), acento principal (`#d90368`), acento secundario (`#820263`) y
+confirmación (`#7bf1a8`) en `Macrohive.config.json`, junto al ejecutable
+empaquetado o en la raíz del proyecto en desarrollo. Cada entrada de
+`appearance.colors` tiene `{ color, textColor }`; el texto blanco o negro se
+calcula a partir de la luminancia en el proceso principal y se recalcula al
+cambiar o recuperar el color. Los archivos anteriores con `accentColor` se
+migran conservando ese valor y las demás preferencias. Al inicio se crea la
+configuración predeterminada si no existe; un JSON inválido se restablece con
+aviso. Un error de lectura o escritura se informa y cierra la aplicación.
+El proceso principal valida y escribe atómicamente; el renderer aplica los
+roles mediante variables CSS y la barra nativa de Windows usa el fondo y su
+texto. El splash usa los colores guardados al iniciar. No depende de
+`MACROHIVE_PROJECT_DIR`.
 
 En la vista de datos cada encabezado alterna ascendente, descendente y orden
 original. El orden se conserva por hoja durante la sesión y se reinicia al cargar
@@ -515,7 +522,7 @@ tipados se guardan como números de Excel y pueden perder precisión.
 | `startupReady()` / `startup:ready` | Notifica que el renderer principal terminó el arranque y preparó las primeras filas o mostró un error. En Windows permite cerrar el splash tras el mínimo de cinco segundos; el proceso principal verifica el emisor. |
 | `splashApi.getPhrases()` / `splash:phrases` | Lee el archivo UTF-8 de frases; el proceso principal acepta solo solicitudes del renderer principal del splash y propaga errores de lectura. |
 | `getSettings()` / `settings:get` | Devuelve la configuración de aplicación cargada al iniciar. |
-| `setAccentColor(color)` / `settings:set-accent` | Valida un color hexadecimal `#rrggbb`, lo guarda y devuelve la configuración actualizada. |
+| `setAppearanceColor(role, color)` / `settings:set-color` | Valida el rol y color `#rrggbb`, calcula su texto blanco o negro, guarda y devuelve la configuración actualizada. |
 | `onProgress(callback)` / `excel:progress` | Entrega objetos `{ sheet, rows }` al leer Excel, `{ calculating: true, rows, total }` al calcular columnas o `{ saving: true }` al guardar; la notificación final de cada hoja Excel también contiene `done: true`. |
 | `addCalculatedColumn(sheet, name, formula)` / `calc:add` | Agrega una columna calculada a la hoja indicada por índice. Devuelve `{ ok: true, sheets, sources }` o `{ ok: false, validation, message }`. |
 | `updateCalculatedColumn(sheet, column, formula)` / `calc:update` | Cambia la fórmula de una columna por índice y recalcula las posteriores; devuelve el mismo resultado que `calc:add`. |

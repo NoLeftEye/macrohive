@@ -1,4 +1,9 @@
-document.getElementById('version').textContent = `Versión ${new URLSearchParams(location.search).get('version')}`;
+const params = new URLSearchParams(location.search);
+document.getElementById('version').textContent = `Versión ${params.get('version')}`;
+for (const name of ['background', 'text', 'accent', 'success']) {
+  const color = params.get(name);
+  if (/^#[0-9a-f]{6}$/i.test(color)) document.documentElement.style.setProperty(`--splash-${name}`, color);
+}
 document.getElementById('close').addEventListener('click', () => window.close());
 
 const numbers = document.getElementById('numbers');

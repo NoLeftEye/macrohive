@@ -122,7 +122,8 @@ app.on('browser-window-created', (_event, win) => {
         return tooltip.contains(document.elementFromPoint(rect.left + 5, rect.top + 5));
       })()`), true);
       assert.equal(await evaluate('!!document.querySelector(".typing-warning .codicon-circle-filled")'), true);
-      assert.equal(await evaluate('getComputedStyle(document.querySelector(".typing-warning")).color'), 'rgb(231, 166, 75)');
+      assert.equal(await evaluate('getComputedStyle(document.querySelector(".typing-warning")).color'),
+        await evaluate('getComputedStyle(document.body).color'));
       assert.equal(await evaluate('getComputedStyle(document.querySelector(".typing-sheet")).backgroundColor'),
         await evaluate('getComputedStyle(document.querySelector(".typing-table select")).backgroundColor'));
       assert.equal(await evaluate(`(() => {

@@ -74,9 +74,9 @@ const AnalysisCharts = (() => {
       const high = max / scale;
       const y = (value) => 20 + (high - value / scale) / (high - low || 1) * 210;
       const zero = y(0);
-      svg.append(svgNode('line', { x1: 55, y1: zero, x2: 630, y2: zero, stroke: '#aaa' }));
-      svg.append(svgNode('text', { x: 50, y: 25, 'text-anchor': 'end', fill: '#ccc', 'font-size': 11 }, max.toLocaleString()));
-      svg.append(svgNode('text', { x: 50, y: 230, 'text-anchor': 'end', fill: '#ccc', 'font-size': 11 }, min.toLocaleString()));
+      svg.append(svgNode('line', { x1: 55, y1: zero, x2: 630, y2: zero, stroke: 'currentColor' }));
+      svg.append(svgNode('text', { x: 50, y: 25, 'text-anchor': 'end', fill: 'currentColor', 'font-size': 11 }, max.toLocaleString()));
+      svg.append(svgNode('text', { x: 50, y: 230, 'text-anchor': 'end', fill: 'currentColor', 'font-size': 11 }, min.toLocaleString()));
       const step = 575 / data.length;
       const coordinates = [];
       data.forEach((point, i) => {
@@ -91,7 +91,7 @@ const AnalysisCharts = (() => {
           coordinates.push(`${x},${position}`);
         }
         if (i % Math.max(1, Math.ceil(data.length / 8)) === 0) {
-          svg.append(svgNode('text', { x, y: 252, 'text-anchor': 'middle', fill: '#ccc', 'font-size': 10 },
+          svg.append(svgNode('text', { x, y: 252, 'text-anchor': 'middle', fill: 'currentColor', 'font-size': 10 },
             point.label.length > 15 ? `${point.label.slice(0, 14)}…` : point.label));
         }
       });

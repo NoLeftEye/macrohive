@@ -59,7 +59,7 @@ app.whenReady().then(async () => {
     for (const [section, title] of [['source', 'Origen de datos'], ['typing', 'Tipado de datos'], ['settings', 'Configuración']]) {
       await evaluate(`document.querySelector('[data-section="${section}"]').click()`);
       assert.equal(await evaluate('document.querySelector("#section h1").textContent'), title);
-      if (section === 'settings') assert.equal(await evaluate('document.querySelector("#section p")'), null);
+      if (section === 'settings') assert.equal(await evaluate('document.querySelectorAll(".settings-color-row").length'), 4);
     }
     await evaluate('document.querySelector(\'[data-section="source"]\').click()');
     assert.equal(await evaluate('document.querySelector("#sourceDialog").open'), false);
@@ -129,7 +129,14 @@ app.whenReady().then(async () => {
     await evaluate('window.dispatchEvent(new Event("resize"))');
     await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(await evaluate('window.uiTest.rowCalls()'), calls);
-    assert.equal(await evaluate('getComputedStyle(document.querySelector("#viewport"), "::-webkit-scrollbar-thumb").backgroundColor'), 'rgb(96, 96, 96)');
+    assert.equal(await evaluate(`(() => {
+      const sample = document.createElement('div');
+      sample.style.backgroundColor = 'var(--border)';
+      document.body.append(sample);
+      const matches = getComputedStyle(document.querySelector('#viewport'), '::-webkit-scrollbar-thumb').backgroundColor === getComputedStyle(sample).backgroundColor;
+      sample.remove();
+      return matches;
+    })()`), true);
     assert.equal(await evaluate('document.querySelector("#search").disabled'), false);
 
     await evaluate('document.querySelector(\'[data-section="logic"]\').click()');

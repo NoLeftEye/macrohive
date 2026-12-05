@@ -1,7 +1,7 @@
 const { app, BrowserWindow, dialog, ipcMain, utilityProcess } = require('electron');
 const fs = require('fs/promises');
 const path = require('path');
-const { loadSettings, validAccent, writeSettings } = require('./settings');
+const { DEFAULT_SETTINGS, loadSettings, validColor, colorRole, writeSettings } = require('./settings');
 
 app.setName('Macrohive');
 if (process.platform === 'win32' && app.isPackaged) {
@@ -66,13 +66,14 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1280,
     height: 800,
-    backgroundColor: '#1e1e1e',
+    backgroundColor: settings.appearance.colors.background.color,
     autoHideMenuBar: true,
     ...(process.platform === 'win32' ? {
       show: false,
       icon: path.join(__dirname, '..', 'assets', 'Macrohive.ico'),
       titleBarStyle: 'hidden',
-      titleBarOverlay: { color: '#2d2d30', symbolColor: '#cccccc', height: 40 },
+      titleBarOverlay: { color: settings.appearance.colors.background.color,
+        symbolColor: settings.appearance.colors.background.textColor, height: 40 },
     } : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -130,7 +131,7 @@ function createStartup() {
     minimizable: false,
     maximizable: false,
     skipTaskbar: true,
-    backgroundColor: '#1e1e1e',
+    backgroundColor: settings.appearance.colors.background.color,
     icon: path.join(__dirname, '..', 'assets', 'Macrohive.ico'),
     webPreferences: {
       preload: path.join(__dirname, 'splash-preload.js'),
@@ -153,7 +154,9 @@ function createStartup() {
     }, 5000);
   });
   splash.loadFile(path.join(__dirname, 'renderer', 'splash.html'), {
-    query: { version: app.getVersion() },
+    query: { version: app.getVersion(), background: settings.appearance.colors.background.color,
+      text: settings.appearance.colors.background.textColor, accent: settings.appearance.colors.accent.color,
+      success: settings.appearance.colors.success.color },
   }).catch((error) => failStartup(`No se pudo cargar la pantalla de inicio: ${error.message}`));
   createWindow();
   startup.main = win;
@@ -249,12 +252,19 @@ ipcMain.handle('project:open', async () => {
 });
 
 ipcMain.handle('settings:get', () => settings);
-ipcMain.handle('settings:set-accent', (_event, color) => {
-  if (!validAccent(color)) throw new Error('El color de acento no es válido.');
-  const next = { ...settings, appearance: { ...settings.appearance, accentColor: color.toLowerCase() } };
+ipcMain.handle('settings:set-color', (_event, { role, color } = {}) => {
+  if (!Object.hasOwn(DEFAULT_SETTINGS.appearance.colors, role) || !validColor(color)) {
+    throw new Error('El rol o el color no es válido.');
+  }
+  const next = { ...settings, appearance: { ...settings.appearance,
+    colors: { ...settings.appearance.colors, [role]: colorRole(color) } } };
   try {
     writeSettings(settingsFile, next);
     settings = next;
+    if (role === 'background' && process.platform === 'win32' && win && !win.isDestroyed()) {
+      win.setTitleBarOverlay({ color: next.appearance.colors.background.color,
+        symbolColor: next.appearance.colors.background.textColor, height: 40 });
+    }
     return settings;
   } catch (error) {
     settingsError(error);

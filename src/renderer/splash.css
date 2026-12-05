@@ -4,8 +4,8 @@ body {
   margin: 0;
   height: 100vh;
   overflow: hidden;
-  background: #1e1e1e;
-  color: #eee;
+  background: var(--splash-background, #2e294e);
+  color: var(--splash-text, #ffffff);
   font-family: "Segoe UI", sans-serif;
   -webkit-app-region: drag;
 }
@@ -18,7 +18,7 @@ body::before, body::after {
   inset: 0;
   z-index: 3;
   padding: 2px;
-  background: conic-gradient(from var(--angle), transparent 0 55%, #00e5ff 75%, #b400ff 90%, transparent 100%);
+  background: conic-gradient(from var(--angle), transparent 0 55%, var(--splash-success, #7bf1a8) 75%, var(--splash-accent, #d90368) 90%, transparent 100%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
@@ -36,14 +36,14 @@ body::after { padding: 5px; filter: blur(6px); opacity: .7; }
   height: 40px;
   border: 0;
   background: transparent;
-  color: #ccc;
+  color: var(--splash-text, #ffffff);
   font-size: 24px;
   cursor: pointer;
   -webkit-app-region: no-drag;
 }
 
 #close:hover { background: #c42b1c; color: #fff; }
-#close:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+#close:focus-visible { outline: 2px solid var(--splash-text, #ffffff); outline-offset: -2px; }
 
 main {
   position: relative;
@@ -57,9 +57,9 @@ main {
 
 img { width: 224px; height: 224px; object-fit: contain; }
 h1 { margin: 0; font-size: 30px; }
-h1 span { color: #b75aff; }
+h1 span { text-decoration: underline; text-decoration-color: var(--splash-accent, #d90368); text-underline-offset: 4px; }
 p { margin: 8px 0 0; }
-.loading { width: 85%; min-height: 3em; margin-top: 20px; color: #bcbcbc; text-align: center; }
+.loading { width: 85%; min-height: 3em; margin-top: 20px; color: inherit; text-align: center; }
 
 #numbers {
   position: absolute;

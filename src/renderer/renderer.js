@@ -40,24 +40,17 @@ function updateStatus() {
   if (status) status.textContent = state.status;
 }
 
-function accentText(color) {
-  const rgb = color.match(/[0-9a-f]{2}/gi).map((part) => parseInt(part, 16) / 255)
-    .map((value) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2] > 0.179 ? '#000000' : '#ffffff';
-}
-
 function applySettings(settings) {
   state.settings = settings;
-  const color = settings.appearance.accentColor.toLowerCase();
   const root = document.documentElement.style;
-  root.setProperty('--accent', color);
-  const text = accentText(color);
-  root.setProperty('--accent-text', text);
-  root.setProperty('--accent-hover', color === '#007acc' ? '#1c8ad6' :
-    `color-mix(in srgb, ${color} 89%, ${text === '#000000' ? 'white' : 'black'})`);
-  root.setProperty('--accent-drop', color === '#007acc' ? '#094771' : `color-mix(in srgb, ${color} 35%, #1e1e1e)`);
-  const input = $('accent-color');
-  if (input) input.value = color;
+  for (const [role, cssName] of Object.entries({
+    background: 'bg', accent: 'accent', secondary: 'secondary', success: 'success',
+  })) {
+    const { color, textColor } = settings.appearance.colors[role];
+    root.setProperty(`--${cssName}`, color);
+    root.setProperty(`--${cssName}-text`, textColor);
+    root.setProperty(`--${cssName}-shade`, textColor === '#ffffff' ? '#000000' : '#ffffff');
+  }
 }
 
 function applyLoaded(res) {

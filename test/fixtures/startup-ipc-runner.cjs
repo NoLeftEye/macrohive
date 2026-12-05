@@ -86,7 +86,7 @@ require('../../src/main');
     assert.equal(await splash.webContents.executeJavaScript('document.querySelector("#version").textContent'), `Versión ${app.getVersion()}`);
     assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.querySelector("img")).width'), '224px');
     assert.equal(await splash.webContents.executeJavaScript('document.querySelector("h1 span").textContent'), 'Macro');
-    assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.querySelector("h1 span")).color'), 'rgb(183, 90, 255)');
+    assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.body).backgroundColor'), 'rgb(46, 41, 78)');
     assert.equal(await splash.webContents.executeJavaScript('document.querySelectorAll("#numbers .number").length'), 20);
     assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.body, "::before").animationName'), 'neon-spin');
     if (mode === 'phrases-error' || mode === 'phrases-empty') {
