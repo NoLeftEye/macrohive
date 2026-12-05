@@ -9,6 +9,7 @@ const Typing = require('./typing');
 const TypingDocument = require('./typing-document');
 const { createDataView } = require('./data-view');
 const { RefreshScheduler } = require('./refresh-scheduler');
+const Calculated = require('./calculated');
 
 let db = null;
 let data = null;
@@ -25,12 +26,24 @@ function queueLoad(operation) {
   return task;
 }
 
+function sourceIndex(sourceId) {
+  return Db.getSources(db).findIndex((item) => item.id === sourceId);
+}
+
+// Si la hoja tiene columnas calculadas, se recalculan sobre los datos nuevos antes de persistir.
+async function withCalculated(index, sheet, onProgress) {
+  const previous = original && original[index];
+  return Calculated.hasCalculated(previous) ? Calculated.rebuild(previous, sheet, onProgress) : sheet;
+}
+
 async function refreshScheduled(sourceId, active, signal) {
   return queueLoad(async () => {
     if (!active()) return null;
     const source = Db.getSources(db).find((item) => item.id === sourceId && item.type === 'api');
     if (!source) throw new Error('La fuente API ya no está disponible.');
-    const sheet = await fetchApiSheet(source.config, signal);
+    let sheet = await fetchApiSheet(source.config, signal);
+    if (!active()) return null;
+    sheet = await withCalculated(sourceIndex(sourceId), sheet);
     if (!active()) return null;
     Db.saveSources(db, [{ sheet, source: { type: 'api', config: source.config } }], sourceId);
     return hydrateFromProject();
@@ -47,7 +60,9 @@ function currentReport(id) {
 
 function sheetsMeta() {
   return data.map((s) => ({ name: s.name, headers: s.headers, rowCount: s.rows.length,
-    columnTypes: s.columnTypes || s.headers.map(() => null) }));
+    columnTypes: s.columnTypes || s.headers.map(() => null),
+    calculated: s.calculated || s.headers.map(() => null),
+    numeric: Calculated.numericFlags(s) }));
 }
 
 // Los datos se persisten en "proyecto" y la vista se alimenta siempre desde ahí.
@@ -93,8 +108,20 @@ process.parentPort.on('message', async ({ data: msg }) => {
           if (msg.type === 'refresh-api' && (!existing || existing.type !== 'api')) {
             throw new Error('La fuente API ya no está disponible.');
           }
+          const index = msg.replaceId == null ? -1 : sourceIndex(msg.replaceId);
+          if (existing && Calculated.hasCalculated(original[index])) {
+            const wait = Calculated.MIN_API_REFRESH_SECONDS - Math.floor((Date.now() - Date.parse(existing.loadedAt)) / 1000);
+            if (wait > 0) {
+              throw new Error(`Las fuentes API con columnas calculadas se pueden refrescar cada 15 segundos como mínimo; espera ${wait} s.`);
+            }
+          }
           const config = existing ? existing.config : msg.config;
-          additions = [{ sheet: await fetchApiSheet(config), source: { type: 'api', config } }];
+          let sheet = await fetchApiSheet(config);
+          if (index >= 0) {
+            sheet = await withCalculated(index, sheet, (p) =>
+              process.parentPort.postMessage({ id: msg.id, type: 'progress', progress: p }));
+          }
+          additions = [{ sheet, source: { type: 'api', config } }];
         }
         process.parentPort.postMessage({ id: msg.id, type: 'progress', progress: { saving: true } });
         Db.saveSources(db, additions, msg.replaceId == null ? null : msg.replaceId);
@@ -102,18 +129,53 @@ process.parentPort.on('message', async ({ data: msg }) => {
       });
       process.parentPort.postMessage({ id: msg.id, type: 'loaded', ...result });
     } else if (msg.type === 'schedule-refresh') {
-      if (!db || !Db.getSources(db).some((source) => source.id === msg.sourceId && source.type === 'api')) {
+      const index = db ? sourceIndex(msg.sourceId) : -1;
+      if (index < 0 || Db.getSources(db)[index].type !== 'api') {
         throw new Error('La fuente API ya no está disponible.');
+      }
+      if (msg.seconds !== null && Calculated.hasCalculated(original[index]) &&
+          msg.seconds < Calculated.MIN_API_REFRESH_SECONDS) {
+        throw new Error('Las fuentes API con columnas calculadas requieren un intervalo mínimo de 15 segundos.');
       }
       if (msg.seconds === null) scheduler.stop(msg.sourceId);
       else scheduler.start(msg.sourceId, msg.seconds);
       process.parentPort.postMessage({ id: msg.id, type: 'schedule-refresh' });
+    } else if (msg.type === 'calc-add' || msg.type === 'calc-update' || msg.type === 'calc-remove') {
+      const result = await queueLoad(async () => {
+        if (!db) throw new Error('El proyecto no está abierto.');
+        const sheet = original && original[msg.sheet];
+        if (!sheet) throw new Error('La hoja ya no está disponible.');
+        const progress = (p) => process.parentPort.postMessage({ id: msg.id, type: 'progress', progress: p });
+        let next;
+        if (msg.type === 'calc-remove') {
+          next = Calculated.removeColumn(sheet, msg.column);
+        } else {
+          if (typeof msg.formula !== 'string') throw new Error('La fórmula no es válida.');
+          next = msg.type === 'calc-add'
+            ? await Calculated.addColumn(sheet, msg.name, msg.formula, progress)
+            : await Calculated.updateColumn(sheet, msg.column, msg.formula, progress);
+        }
+        progress({ saving: true });
+        const typed = Typing.apply(next, next.columnTypes);
+        Db.saveSheet(db, msg.sheet, next);
+        original[msg.sheet] = next;
+        data[msg.sheet] = typed;
+        report = null;
+        dataView = null;
+        sortedSheets = new Map();
+        revision++;
+        if (Calculated.hasCalculated(next)) scheduler.raiseMinimum(Db.getSources(db)[msg.sheet].id, Calculated.MIN_API_REFRESH_SECONDS);
+        return { sheets: sheetsMeta(), sources: Db.getSources(db) };
+      });
+      process.parentPort.postMessage({ id: msg.id, type: 'loaded', ...result });
     } else if (msg.type === 'test-api') {
       process.parentPort.postMessage({ id: msg.id, type: 'tested', result: await testApi(msg.config) });
     } else if (msg.type === 'typing-profile') {
       const sheet = original && original[msg.sheet];
       if (!sheet) throw new Error('La hoja ya no está disponible.');
-      process.parentPort.postMessage({ id: msg.id, type: 'typing-profile', revision, columns: Typing.profile(sheet) });
+      const locked = Calculated.lockedColumns(sheet);
+      process.parentPort.postMessage({ id: msg.id, type: 'typing-profile', revision,
+        columns: Typing.profile(sheet).map((column, index) => ({ ...column, locked: locked.has(index) })) });
     } else if (msg.type === 'typing-export') {
       process.parentPort.postMessage({ id: msg.id, type: 'typing-export', document: TypingDocument.makeDocument(original) });
     } else if (msg.type === 'typing-import') {
@@ -133,6 +195,9 @@ process.parentPort.on('message', async ({ data: msg }) => {
       if (!Number.isSafeInteger(msg.column) || msg.column < 0 || msg.column >= sheet.headers.length ||
           (msg.columnType !== null && !Typing.TYPES.includes(msg.columnType))) {
         throw new Error('La solicitud de tipado no es válida.');
+      }
+      if (Calculated.lockedColumns(sheet).has(msg.column)) {
+        throw new Error(`El tipo de ${JSON.stringify(sheet.headers[msg.column])} no se puede cambiar: es una columna calculada o se usa en una.`);
       }
       const types = [...(sheet.columnTypes || sheet.headers.map(() => null))];
       if (msg.columnType !== null) {

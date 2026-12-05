@@ -4,6 +4,7 @@ const { execFile } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
+const Db = require('../src/worker/db');
 
 async function runElectronFixture(name, extraEnv = {}, expectedExit = 0) {
   const electron = require('electron');
@@ -17,6 +18,24 @@ async function runElectronFixture(name, extraEnv = {}, expectedExit = 0) {
     });
   });
 }
+
+test('coordina el splash de Windows con el proyecto y las primeras filas', { skip: process.platform !== 'win32' }, async (t) => {
+  for (const mode of ['empty', 'slow-project', 'slow-rows', 'project-error', 'row-error', 'phrases-error', 'phrases-empty', 'phrases-single', 'cancel', 'load-error']) {
+    await t.test(mode, async (t) => {
+      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'macrohive-startup-'));
+      t.after(() => fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+      if (mode === 'slow-rows' || mode === 'row-error') {
+        const db = Db.openProject(path.join(directory, 'project'));
+        Db.saveDataset(db, { type: 'excel', config: { fileName: 'prueba.xlsx' } },
+          [{ name: 'Hoja', headers: ['Columna'], rows: [['valor de prueba']] }]);
+        db.close();
+      }
+      await runElectronFixture('startup-ipc-runner.cjs', {
+        MACROHIVE_STARTUP_TEST_DIR: directory, MACROHIVE_STARTUP_TEST_MODE: mode,
+      });
+    });
+  }
+});
 
 test('guarda y restaura el color de acento entre ejecuciones', async (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'macrohive-settings-ui-'));

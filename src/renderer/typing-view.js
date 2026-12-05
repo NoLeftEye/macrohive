@@ -146,7 +146,7 @@ function mountTyping(section, state, showError, onApplied) {
         }
       }, { signal });
       const explicit = state.sheets[sheetIndex].columnTypes[index];
-      row.append(node('td', column.header));
+      row.append(node('td', state.sheets[sheetIndex].calculated?.[index] ? `ƒx ${column.header}` : column.header));
       row.append(node('td', explicit ? `${names[explicit]} (explícito)` : `${currentNames[column.current] || 'Desconocido'} (original)`));
       const choice = node('td');
       const select = node('select');
@@ -159,14 +159,14 @@ function mountTyping(section, state, showError, onApplied) {
         option.value = type;
         select.append(option);
       }
-      select.disabled = busy || select.options.length === 1;
+      select.disabled = busy || column.locked || select.options.length === 1;
       select.addEventListener('click', (event) => event.stopPropagation(), { signal });
       select.addEventListener('change', () => { if (select.value) apply(index, select.value); }, { signal });
       choice.append(select);
       if (explicit) {
         const reset = node('button', 'Volver a Original', 'secondary typing-reset');
         reset.type = 'button';
-        reset.disabled = busy;
+        reset.disabled = busy || column.locked;
         reset.addEventListener('click', (event) => { event.stopPropagation(); apply(index, null); }, { signal });
         choice.append(reset);
       }

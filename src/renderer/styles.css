@@ -312,6 +312,15 @@ button.secondary:hover { background: #3a3a3d; }
   border: 1px solid #555; padding: 5px; font: inherit; }
 .data-filter-error { color: #f48771; margin: 0; }
 .data-filter-error:empty { display: none; }
+.calc-dialog form { position: relative; }
+.calc-suggestions { margin-top: -6px; max-height: 160px; overflow: auto; background: var(--bg3); border: 1px solid #555; }
+.calc-suggestions > div { padding: 4px 8px; cursor: pointer; }
+.calc-suggestions > div:hover, .calc-suggestions > div[aria-selected="true"] { background: var(--accent); color: var(--accent-text); }
+.calc-busy { width: min(320px, calc(100vw - 32px)); }
+.calc-busy-body { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px; }
+.calc-busy-body .codicon { font-size: 28px; }
+.calc-busy-body progress { width: 100%; accent-color: var(--accent); }
+.sort-cell.calc-cell .sort-header { font-style: italic; }
 #grid { flex: 1; display: flex; flex-direction: column; min-height: 0; font-family: Consolas, "Courier New", monospace; }
 #head { flex: none; overflow: hidden; background: var(--bg2); border-bottom: 1px solid var(--border); }
 #viewport { flex: 1; overflow: auto; position: relative; }

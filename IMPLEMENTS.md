@@ -80,3 +80,22 @@
   - Errores, si una operación no tiene el formato o de cualquier tipo, el borde del input de busqueda usará un efecto de bordeado neon como el que se usa en el focus, pero en color rojo
     - En caso de un error, mostrar un popover en la esquina inferior derecha, con borde superior rojo, y explicando el error, dejar solo por 5s (usar una función con tiempo configurable, ya que eventualmente será una opción en configuraciones)
 
+### Columnas Calculadas [Implementado]
+  - Vista de datos: Implementación de columnas calculadas
+    - Usar ChildProcess/Worker para estas tareas si es necesario, se busca mantener rendimiento, y ser efectivo en operaciones
+    - Agregar Botón para poder crear "Columna Calculada"
+    - Se debe guardar el conocimiendo de que una <columna> es "calculada"
+    - Se usará un formato de formula similar a la implementación de la barra de acción para poder especificar que columnas se van a usar en la operación
+      - ej.: <fuente de datos1>.<columna1> * <fuente de datos2>.<columna2>
+        - La columna realizará el calculo siguiendo la formula indicada
+        - La matemática debe respetar las reglas de programación, es decir () implican prioridad por ejemplo
+        - Se procesará el calculo indicado para la columna, y se cargará el resultado como información fija en la bd
+        - Solo se pueden usar <columna> de tipo Numerico
+        - Se busca que el usuario escriba la formula, idealmente se autocompleten las <columna> de tipo numerico disponibles para realizar operaciones
+        - En caso de ser necesario mostrar un modal que no permita que el usuario interactue con la aplicación mientras se realizan las operaciones necesarias
+          - Si es posible mostrar progreso, de no ser así mostrar un spinner
+          - Mostrar texto "Calculando.."
+        - Actualizar en el caso de las APIs, implica recalcular, y actualiar los datos en la bd
+          - Agregar columnas calculadas a una fuente de datos de API aplica la regla
+            - El tiempo minimo de refesco recurrente/manual para este solo podrá ser 15s
+            - La idea es darle tiempo a la aplicación para poder gestionar sus procesos

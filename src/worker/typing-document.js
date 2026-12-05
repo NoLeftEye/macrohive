@@ -1,4 +1,5 @@
 const Typing = require('./typing');
+const Calculated = require('./calculated');
 
 const FORMAT = 'macrohive-column-types';
 const VERSION = 1;
@@ -54,6 +55,11 @@ function prepareImport(text, sheets) {
     });
   });
   const converted = sheets.map((sheet, sheetIndex) => {
+    for (const column of Calculated.lockedColumns(sheet)) {
+      if (types[sheetIndex][column] !== (sheet.columnTypes?.[column] ?? null)) {
+        throw new Error(`El tipo de la columna ${JSON.stringify(sheet.headers[column])} de la hoja ${JSON.stringify(sheet.name)} no se puede cambiar: es una columna calculada o se usa en una.`);
+      }
+    }
     types[sheetIndex].forEach((type, column) => {
       if (type !== null && !Typing.profileColumn(sheet, column).compatible.includes(type)) {
         throw new Error(`Tipado incompatible en ${JSON.stringify(sheet.name)}, columna ${JSON.stringify(sheet.headers[column])}.`);

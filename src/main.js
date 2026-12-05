@@ -4,6 +4,9 @@ const path = require('path');
 const { loadSettings, validAccent, writeSettings } = require('./settings');
 
 app.setName('Macrohive');
+if (process.platform === 'win32' && app.isPackaged) {
+  app.setAppUserModelId('com.squirrel.mci_auditor.Macrohive');
+}
 
 let win = null;
 let worker = null;
@@ -11,6 +14,7 @@ let seq = 0;
 const pending = new Map();
 let settings;
 let settingsFile;
+let startup = null;
 
 function settingsError(error) {
   dialog.showErrorBox('Error de configuración', `No se pudo acceder a Macrohive.config.json: ${error.message}`);
@@ -65,6 +69,8 @@ function createWindow() {
     backgroundColor: '#1e1e1e',
     autoHideMenuBar: true,
     ...(process.platform === 'win32' ? {
+      show: false,
+      icon: path.join(__dirname, '..', 'assets', 'Macrohive.ico'),
       titleBarStyle: 'hidden',
       titleBarOverlay: { color: '#2d2d30', symbolColor: '#cccccc', height: 40 },
     } : {}),
@@ -73,10 +79,101 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      ...(process.platform === 'win32' ? { backgroundThrottling: false } : {}),
     },
   });
-  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  const mainWindow = win;
+  if (process.platform === 'win32') {
+    mainWindow.webContents.on('render-process-gone', (_event, details) => {
+      if (startup) failStartup(`El proceso de la interfaz terminó inesperadamente: ${details.reason}`);
+    });
+  }
+  mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html')).catch((error) => {
+    if (startup) failStartup(`No se pudo cargar la interfaz: ${error.message}`);
+    else console.error('No se pudo cargar la interfaz:', error);
+  });
 }
+
+function finishStartup() {
+  if (!startup || !startup.minimumElapsed || !startup.ready) return;
+  const { splash, main } = startup;
+  startup = null;
+  if (!main.isDestroyed()) main.show();
+  if (!splash.isDestroyed()) splash.close();
+}
+
+function cancelStartup() {
+  if (!startup) return;
+  const { splash, main, timer } = startup;
+  startup = null;
+  clearTimeout(timer);
+  if (main && !main.isDestroyed()) main.destroy();
+  if (!splash.isDestroyed()) splash.destroy();
+  worker?.kill();
+  app.quit();
+}
+
+function failStartup(message) {
+  if (!startup) return;
+  dialog.showErrorBox('Error de inicio', message);
+  cancelStartup();
+}
+
+function createStartup() {
+  const splash = new BrowserWindow({
+    width: 500,
+    height: 500,
+    center: true,
+    show: false,
+    frame: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    skipTaskbar: true,
+    backgroundColor: '#1e1e1e',
+    icon: path.join(__dirname, '..', 'assets', 'Macrohive.ico'),
+    webPreferences: {
+      preload: path.join(__dirname, 'splash-preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  startup = { splash, main: null, timer: null, minimumElapsed: false, ready: false };
+  splash.on('closed', cancelStartup);
+  splash.webContents.on('render-process-gone', (_event, details) =>
+    failStartup(`El proceso de la pantalla de inicio terminó inesperadamente: ${details.reason}`));
+  splash.once('ready-to-show', () => {
+    if (!startup || startup.splash !== splash) return;
+    splash.show();
+    startup.timer = setTimeout(() => {
+      if (!startup || startup.splash !== splash) return;
+      startup.minimumElapsed = true;
+      finishStartup();
+    }, 5000);
+  });
+  splash.loadFile(path.join(__dirname, 'renderer', 'splash.html'), {
+    query: { version: app.getVersion() },
+  }).catch((error) => failStartup(`No se pudo cargar la pantalla de inicio: ${error.message}`));
+  createWindow();
+  startup.main = win;
+  win.on('closed', cancelStartup);
+}
+
+ipcMain.handle('splash:phrases', (event) => {
+  if (!startup || event.sender !== startup.splash.webContents ||
+      event.senderFrame !== startup.splash.webContents.mainFrame) {
+    throw new Error('La solicitud de mensajes de espera no está autorizada.');
+  }
+  return fs.readFile(path.join(__dirname, '..', 'assets', 'WaitPhrases'), 'utf8');
+});
+
+ipcMain.on('startup:ready', (event) => {
+  if (!startup || !startup.main || event.sender !== startup.main.webContents ||
+      event.senderFrame !== startup.main.webContents.mainFrame) return;
+  startup.ready = true;
+  finishStartup();
+});
 
 ipcMain.handle('excel:pick', async () => {
   const r = await dialog.showOpenDialog(win, {
@@ -121,6 +218,13 @@ ipcMain.handle('api:load', async (event, config) => {
 
 ipcMain.handle('api:refresh', async (event, replaceId) =>
   loadSource({ type: 'refresh-api', replaceId }, event));
+
+ipcMain.handle('calc:add', (event, { sheet, name, formula }) =>
+  loadSource({ type: 'calc-add', sheet, name, formula }, event));
+ipcMain.handle('calc:update', (event, { sheet, column, formula }) =>
+  loadSource({ type: 'calc-update', sheet, column, formula }, event));
+ipcMain.handle('calc:remove', (event, { sheet, column }) =>
+  loadSource({ type: 'calc-remove', sheet, column }, event));
 
 ipcMain.handle('api:schedule', async (_event, { sourceId, seconds }) => {
   await request({ type: 'schedule-refresh', sourceId, seconds });
@@ -286,7 +390,8 @@ app.whenReady().then(() => {
       dialog.showErrorBox('Configuración restablecida',
         'Macrohive.config.json estaba dañado o no era válido. Se ha restablecido la configuración predeterminada.');
     }
-    createWindow();
+    if (process.platform === 'win32') createStartup();
+    else createWindow();
   } catch (error) {
     settingsError(error);
   }

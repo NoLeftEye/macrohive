@@ -110,14 +110,37 @@ function refreshApi(sourceId) {
   return loadFrom(() => window.api.refreshApi(sourceId));
 }
 
+// Ejecuta una operación de columnas calculadas bloqueando la interfaz; los errores se propagan al llamador.
+async function runCalculation(request, beforeRender) {
+  if (state.loading || opening) throw new Error('Espera a que termine la carga de datos.');
+  state.loading = true;
+  const busy = CalcDialog.showBusy($('section'));
+  state.calcProgress = busy.update;
+  try {
+    const res = await request();
+    if (!res.ok) throw new Error(res.message);
+    state.dataSorts = [];
+    applyLoaded(res);
+    beforeRender?.();
+  } finally {
+    state.calcProgress = null;
+    state.loading = false;
+    busy.close();
+  }
+  showSection('excel', true);
+}
+
 async function exportLogics(logics, kind) {
   const document = LogicModel.makeDocument(logics, kind, kind === 'document' ? state.folders : []);
   return window.api.exportLogics(JSON.stringify(document, null, 2));
 }
 
 window.api.onProgress((p) => {
+  if (state.calcProgress) { state.calcProgress(p); return; }
   if (!state.loading) return;
-  state.status = p.saving ? 'Guardando en el proyecto…' : `Analizando "${p.sheet}": ${p.rows.toLocaleString()} filas…`;
+  state.status = p.saving ? 'Guardando en el proyecto…'
+    : p.calculating ? 'Calculando columnas…'
+      : `Analizando "${p.sheet}": ${p.rows.toLocaleString()} filas…`;
   updateStatus();
 });
 
@@ -178,7 +201,7 @@ window.api.onScheduleEvent?.((event) => {
   }
 });
 
-function showSection(name, force = false) {
+function showSection(name, force = false, onInitialRender = null) {
   if (!state.settings) return;
   if (name === activeSection && !force) return;
   if (deferredRefresh) {
@@ -197,7 +220,7 @@ function showSection(name, force = false) {
     else button.removeAttribute('aria-current');
   });
   if (name === 'excel') {
-    disposeSection = mountExcel(section);
+    disposeSection = mountExcel(section, onInitialRender);
   } else if (name === 'source') {
     disposeSection = mountSource(section, state, { showError, openPath, loadApi, refreshApi, updateStatus });
   } else if (name === 'logic') {
@@ -311,7 +334,7 @@ document.addEventListener('keydown', (event) => {
 document.addEventListener('dragover', (event) => event.preventDefault());
 document.addEventListener('drop', (event) => event.preventDefault());
 
-function mountExcel(section) {
+function mountExcel(section, onInitialRender = null) {
   const controller = new AbortController();
   const { signal } = controller;
   let renderToken = 0;
@@ -361,7 +384,7 @@ function mountExcel(section) {
           </div>
         </footer>
       </div>`;
-    toolbar = mountDataToolbar(section, state, { applyFilters: (filters) => setView(filters), refreshApi, showError });
+    toolbar = mountDataToolbar(section, state, { applyFilters: (filters) => setView(filters), refreshApi, showError, calculate: runCalculation });
     applyActionFilters = (filters, revision, isCurrent) =>
       setView(filters, state.dataSorts[state.current], false, revision, isCurrent);
     signal.addEventListener('abort', toolbar.dispose);
@@ -426,7 +449,10 @@ function mountExcel(section) {
     $('rows').replaceChildren();
     $('viewport').scrollTop = 0;
     $('viewport').scrollLeft = 0;
-    setView(currentFilters(), state.dataSorts[index], true).catch((error) => showError(error.message));
+    setView(currentFilters(), state.dataSorts[index], true).catch((error) => {
+      showError(error.message);
+      onInitialRender?.();
+    });
   }
 
   function currentFilters() {
@@ -480,7 +506,7 @@ function mountExcel(section) {
     head.setAttribute('role', 'row');
     head.style.width = (IDX_W + sheet.headers.length * COL_W) + 'px';
     head.append(cell('#', 'idx'), ...sheet.headers.map((header, index) =>
-      sortableCell(header, index, state.dataSorts[state.current])));
+      sortableCell(header, index, state.dataSorts[state.current], !!sheet.calculated?.[index])));
     $('head').replaceChildren(head);
   }
 
@@ -518,7 +544,7 @@ function mountExcel(section) {
     const virtualTop = viewport.scrollTop * (totalScroll / maxScroll);
     const first = Math.max(0, Math.floor(virtualTop / ROW_H) - BUFFER);
     const last = Math.min(visibleRowCount, Math.ceil((virtualTop + viewport.clientHeight) / ROW_H) + BUFFER);
-    if (last <= first) { $('rows').replaceChildren(); return; }
+    if (last <= first) { $('rows').replaceChildren(); onInitialRender?.(); return; }
 
     const chunks = [];
     for (let n = Math.floor(first / CHUNK); n <= Math.floor((last - 1) / CHUNK); n++) chunks.push(n);
@@ -526,7 +552,10 @@ function mountExcel(section) {
     try {
       loaded = await Promise.all(chunks.map((n) => getChunk(sheetIndex, n, sort)));
     } catch (err) {
-      if (token === renderToken) showError(err.message);
+      if (token === renderToken) {
+        showError(err.message);
+        onInitialRender?.();
+      }
       return;
     }
     if (token !== renderToken) return;
@@ -547,6 +576,7 @@ function mountExcel(section) {
     rows.replaceChildren(fragment);
     rows.style.transform = `translateY(${viewport.scrollTop - (virtualTop - first * ROW_H)}px)`;
     $('head').scrollLeft = viewport.scrollLeft;
+    onInitialRender?.();
   }
 
   return () => {
@@ -584,8 +614,8 @@ function nextSort(current, column) {
   return null;
 }
 
-function sortableCell(text, index, sort) {
-  const element = cell('', 'sort-cell');
+function sortableCell(text, index, sort, calculated = false) {
+  const element = cell('', 'sort-cell' + (calculated ? ' calc-cell' : ''));
   element.setAttribute('role', 'columnheader');
   const direction = sort && sort.column === index ? sort.direction : null;
   element.setAttribute('aria-sort', direction === 'asc' ? 'ascending' : direction === 'desc' ? 'descending' : 'none');
@@ -594,8 +624,8 @@ function sortableCell(text, index, sort) {
   button.className = 'sort-header';
   button.dataset.sortColumn = index;
   button.dataset.direction = direction || '';
-  button.textContent = text;
-  button.title = `Ordenar por ${text}`;
+  button.textContent = calculated ? `ƒx ${text}` : text;
+  button.title = calculated ? `Columna calculada. Ordenar por ${text}` : `Ordenar por ${text}`;
   element.append(button);
   return element;
 }
@@ -615,11 +645,15 @@ async function init() {
   } catch (err) {
     showError(err.message);
   }
-  if (state.sheets.length && activeSection === 'source') showSection('excel');
-  else if (['source', 'excel', 'logic', 'reports', 'typing', 'analysis'].includes(activeSection)) showSection(activeSection, true);
 }
 
 async function start() {
+  let signaled = false;
+  const ready = () => {
+    if (signaled) return;
+    signaled = true;
+    window.api.startupReady?.();
+  };
   try {
     applySettings(await window.api.getSettings());
     state.loading = true;
@@ -629,7 +663,16 @@ async function start() {
     showError(error.message);
   } finally {
     state.loading = false;
-    if (['source', 'excel', 'logic', 'reports', 'typing', 'analysis'].includes(activeSection)) showSection(activeSection, true);
+    try {
+      const section = state.sheets.length && activeSection === 'source' ? 'excel' : activeSection;
+      if (['source', 'excel', 'logic', 'reports', 'typing', 'analysis'].includes(section)) {
+        showSection(section, true, ready);
+        if (section !== 'excel' || !state.sheets.length) ready();
+      } else ready();
+    } catch (error) {
+      showError(error.message);
+      ready();
+    }
   }
 }
 start();

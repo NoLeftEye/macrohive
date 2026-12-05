@@ -22,6 +22,11 @@ class RefreshScheduler {
     this.send(sourceId, entry);
   }
 
+  raiseMinimum(sourceId, minimum) {
+    const entry = this.entries.get(sourceId);
+    if (entry && entry.seconds < minimum) this.start(sourceId, minimum);
+  }
+
   stop(sourceId) {
     const entry = this.entries.get(sourceId);
     if (entry?.controller) entry.controller.abort();

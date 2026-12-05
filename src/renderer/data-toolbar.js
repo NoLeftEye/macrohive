@@ -1,4 +1,4 @@
-function mountDataToolbar(section, state, { applyFilters, refreshApi, showError }) {
+function mountDataToolbar(section, state, { applyFilters, refreshApi, showError, calculate }) {
   let controls = null;
   const toolbar = section.querySelector('#dataToolbar');
 
@@ -19,16 +19,41 @@ function mountDataToolbar(section, state, { applyFilters, refreshApi, showError 
     return button;
   }
 
+  function openCalculated(column) {
+    const index = state.current;
+    CalcDialog.openEditor(section, state.sheets[index], {
+      column,
+      onSubmit: ({ name, formula }) => calculate(() => column === null
+        ? window.api.addCalculatedColumn(index, name, formula)
+        : window.api.updateCalculatedColumn(index, column, formula)),
+    });
+  }
+
+  async function removeCalculated(column) {
+    const index = state.current;
+    const source = state.sources[index];
+    const name = state.sheets[index].headers[column];
+    const filters = state.dataFilters.get(source.id) || [];
+    try {
+      await calculate(() => window.api.removeCalculatedColumn(index, column),
+        () => state.dataFilters.set(source.id, filters.filter((filter) => filter.column !== name)));
+    } catch (error) {
+      showError(error.message);
+    }
+  }
+
   function showSchedule(source) {
+    const minimum = state.sheets[state.sources.indexOf(source)]?.calculated?.some(Boolean) ? 15 : 1;
     const dialog = document.createElement('dialog');
     dialog.className = 'logic-dialog';
     dialog.innerHTML = `
       <form class="logic-dialog-form">
         <h2>Refresco programado</h2>
-        <label class="logic-field">Intervalo en segundos (1 a 86400)
-          <input type="number" name="seconds" min="1" max="86400" step="1" required>
+        <label class="logic-field">Intervalo en segundos
+          <input type="number" name="seconds" max="86400" step="1" required>
         </label>
         <p class="hint">El contador se reinicia al terminar cada actualización. La programación dura esta sesión.</p>
+        <p class="hint" data-role="minimum" hidden>Esta fuente tiene columnas calculadas: el intervalo mínimo es de 15 segundos, también para el refresco manual.</p>
         <p class="data-filter-error" role="alert"></p>
         <div class="logic-dialog-actions">
           <button type="button" class="secondary" data-action="stop">Detener</button>
@@ -39,7 +64,9 @@ function mountDataToolbar(section, state, { applyFilters, refreshApi, showError 
     section.append(dialog);
     const form = dialog.querySelector('form');
     const current = state.refreshSchedules.get(source.id);
-    form.elements.seconds.value = current ? current.seconds : 60;
+    form.elements.seconds.min = minimum;
+    form.querySelector('[data-role="minimum"]').hidden = minimum === 1;
+    form.elements.seconds.value = current ? Math.max(current.seconds, minimum) : Math.max(60, minimum);
     form.querySelector('[data-action="stop"]').hidden = !current;
     const error = form.querySelector('[role="alert"]');
     async function setSchedule(seconds) {
@@ -135,6 +162,38 @@ function mountDataToolbar(section, state, { applyFilters, refreshApi, showError 
     list.addEventListener('toggle', () => { if (list.open) add.open = false; }, { signal });
     add.addEventListener('toggle', () => { if (add.open) list.open = false; }, { signal });
     toolbar.append(list, add, clear);
+    const divider2 = document.createElement('span');
+    divider2.className = 'data-toolbar-divider';
+    const addCalc = document.createElement('button');
+    addCalc.type = 'button'; addCalc.className = 'secondary'; addCalc.dataset.action = 'add-calculated';
+    addCalc.textContent = 'Columna calculada'; addCalc.disabled = state.loading;
+    addCalc.addEventListener('click', () => openCalculated(null), { signal });
+    const calculated = sheet.headers.map((name, column) => ({ name, column, calc: sheet.calculated?.[column] }))
+      .filter((item) => item.calc);
+    const calcList = document.createElement('details');
+    calcList.className = 'data-filter-list data-calc-list';
+    const calcLabel = document.createElement('summary');
+    calcLabel.textContent = `Calculadas (${calculated.length})`;
+    const calcItems = document.createElement('div');
+    calcItems.className = 'data-popover data-filter-items';
+    if (!calculated.length) calcItems.textContent = 'Sin columnas calculadas.';
+    calculated.forEach(({ name, column, calc: definition }) => {
+      const row = document.createElement('div');
+      const text = document.createElement('span');
+      text.textContent = `${name} = ${definition.formula}`;
+      const edit = iconButton(`Editar ${name}`, 'edit', 'edit-calculated');
+      edit.disabled = state.loading;
+      edit.addEventListener('click', () => { calcList.open = false; openCalculated(column); }, { signal });
+      const remove = iconButton(`Eliminar ${name}`, 'trash', 'remove-calculated');
+      remove.disabled = state.loading;
+      remove.addEventListener('click', () => removeCalculated(column), { signal });
+      row.append(text, edit, remove); calcItems.append(row);
+    });
+    calcList.append(calcLabel, calcItems);
+    list.addEventListener('toggle', () => { if (list.open) calcList.open = false; }, { signal });
+    add.addEventListener('toggle', () => { if (add.open) calcList.open = false; }, { signal });
+    calcList.addEventListener('toggle', () => { if (calcList.open) { list.open = false; add.open = false; } }, { signal });
+    toolbar.append(divider2, addCalc, calcList);
     const info = section.querySelector('#sourceInfo');
     info.open = false;
     info.querySelector('.source-kind').textContent = source.type === 'api' ? 'API' : 'EXCEL';

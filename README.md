@@ -11,6 +11,7 @@ App Electron (tema oscuro) que carga hasta cinco fuentes de datos desde archivos
 - La **Vista de datos** solo muestra los datos del proyecto; el dataset permanece en memoria del worker para volver sin recargar.
 - En la vista de datos y el resumen de Reportes, selecciona un encabezado para ordenar de forma ascendente, descendente o volver al orden original. El ordenamiento abarca todas las filas, no solo las visibles, y no modifica los datos originales ni el detalle del reporte.
 - En Windows se usan los controles nativos de ventana en una barra superior personalizada. El campo superior permite ejecutar acciones.
+- En Windows, al iniciar aparece una pantalla sin marco con el logo, la versión y frases de espera durante al menos cinco segundos. La aplicación se abre cuando el proyecto y las primeras filas visibles están listos; si la carga tarda más, la pantalla permanece abierta. Usa el botón de cierre para cancelar el inicio. Si falla la recuperación del proyecto o de las filas, la aplicación muestra el error.
 - En **Lógicas** se crean planos de agrupaciones, medidas y condiciones para las hojas del origen cargado. Se pueden importar o exportar individualmente o como documento; las lógicas viven en memoria durante la sesión.
 - **Reportes** aplica cada lógica a las fuentes cargadas y muestra filas, agrupaciones y medidas por fuente. Agregar, sustituir o actualizar fuentes conserva las lógicas.
 
@@ -29,7 +30,15 @@ Los nombres se buscan sin distinguir mayúsculas cuando no hay coincidencia exac
 
 La barra inferior identifica la fuente como **EXCEL** o **API**; pulsa el indicador para ver el archivo o la URL. La barra superior permite agregar filtros por columna con `=`, `!=`, `<=`, `>=`, `>`, `<` y `~`; todos deben cumplirse. El selector muestra los filtros y permite quitarlos individualmente o todos juntos. Se conservan por fuente durante la sesión y afectan solo a esta vista, no a los datos guardados, las lógicas, los reportes ni los análisis. El conteo indica filas visibles y totales; la numeración corresponde a la vista filtrada y ordenada.
 
-Para una API, **Refrescar API** consulta la configuración guardada. **Refresco programado** permite elegir entre 1 y 86400 segundos y detener la programación; el contador aparece junto al origen. La programación funciona al cambiar de sección y termina al cerrar o reabrir el proyecto. El siguiente intervalo comienza al terminar la petición anterior; si falla, se informa el error y se vuelve a intentar después del intervalo. Detenerla impide aplicar el resultado de una petición programada aún en curso. Como en cualquier actualización de API, se descarta el tipado de esa fuente; las demás fuentes y las lógicas se conservan. Si cambia una columna o el tipo y un filtro deja de ser válido, se informa el error y puede quitarse.
+Para una API, **Refrescar API** consulta la configuración guardada. **Refresco programado** permite elegir entre 1 y 86400 segundos y detener la programación; el contador aparece junto al origen. Si la fuente tiene columnas calculadas, el mínimo es 15 segundos para el refresco manual y programado. La programación funciona al cambiar de sección y termina al cerrar o reabrir el proyecto. El siguiente intervalo comienza al terminar la petición anterior; si falla, se informa el error y se vuelve a intentar después del intervalo. Detenerla impide aplicar el resultado de una petición programada aún en curso. Al actualizar se descarta el tipado previo de esa fuente, salvo el tipo Número de las columnas calculadas reconstruidas; las demás fuentes y las lógicas se conservan. Si cambia una columna o el tipo y un filtro deja de ser válido, se informa el error y puede quitarse.
+
+## Columnas calculadas
+
+En la Vista de datos, **Columna calculada** pide un nombre y una fórmula como
+`Ventas.Precio * Ventas.Cantidad`. Admite `+ - * /` y paréntesis, solo con
+columnas numéricas de la misma fuente (con autocompletado). El resultado se
+guarda como dato fijo y se puede editar o eliminar desde **Calculadas**. En
+orígenes API se recalcula en cada refresco, cuyo mínimo es 15 s.
 
 ## Uso de Lógicas
 
@@ -44,7 +53,7 @@ Las referencias identifican hoja y columna por separado, incluso si sus nombres 
 
 Selecciona una hoja en **Tipado de datos**. La tabla muestra cada columna, su tipo original cuando puede determinarse, los tipos compatibles y el número de referencias en agrupaciones, medidas y filtros. Selecciona una columna para ver sus usos en todas las lógicas en el panel derecho. El conteo de filas no hace referencia a una columna. El círculo naranja muestra ejemplos de **Tipado incompatible** al colocar el puntero o el foco sobre él; los números de fila corresponden al dataset cargado, no necesariamente a la fila original de Excel.
 
-El tipo explícito solo se aplica si todos los valores no vacíos son compatibles. Una columna sin datos no admite un nuevo tipo. **Volver a Original** retira la indicación y restaura el comportamiento previo, sin modificar los datos importados. Los tipos se conservan al reiniciar; al sustituir o actualizar una fuente se descartan únicamente sus tipos. Las lógicas exportadas no incluyen tipos y sus resultados dependen del dataset activo.
+El tipo explícito solo se aplica si todos los valores no vacíos son compatibles. Una columna sin datos no admite un nuevo tipo. **Volver a Original** retira la indicación y restaura el comportamiento previo, sin modificar los datos importados. Los tipos se conservan al reiniciar; al sustituir o actualizar una fuente se descartan sus tipos previos, salvo el tipo Número de las columnas calculadas reconstruidas al refrescar una API. Las columnas calculadas y las columnas usadas por sus fórmulas no pueden cambiar de tipo, tampoco mediante importación. Las lógicas exportadas no incluyen tipos y sus resultados dependen del dataset activo.
 
 Usa **Exportar** para guardar los tipos de todas las hojas en JSON y **Importar** para reemplazarlos desde otro archivo. El archivo debe contener exactamente las mismas hojas y columnas, con nombres idénticos; el orden puede ser diferente. También se comprueba la compatibilidad con los datos actuales. Si hay una discrepancia o un tipo incompatible, no se aplica ningún cambio. El archivo tiene un límite de 10 MB y no incluye filas ni configuración del origen. Por ejemplo:
 

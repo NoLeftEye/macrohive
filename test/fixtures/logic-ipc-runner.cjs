@@ -12,8 +12,10 @@ dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
 dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
 
 app.on('browser-window-created', (_event, win) => {
-  win.hide();
+  if (process.platform !== 'win32') win.hide();
   win.webContents.once('did-finish-load', async () => {
+    if (!win.webContents.getURL().includes('/index.html')) return;
+    if (process.platform === 'win32' && !win.isVisible()) await new Promise((resolve) => win.once('show', resolve));
     const evaluate = (code) => win.webContents.executeJavaScript(code);
     const waitFor = async (condition) => {
       for (let i = 0; i < 100; i++) {

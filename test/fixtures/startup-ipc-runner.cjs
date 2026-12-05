@@ -1,0 +1,149 @@
+const { app, BrowserWindow, dialog, ipcMain } = require('electron');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const directory = process.env.MACROHIVE_STARTUP_TEST_DIR;
+const mode = process.env.MACROHIVE_STARTUP_TEST_MODE;
+app.getAppPath = () => directory;
+process.env.MACROHIVE_PROJECT_DIR = path.join(directory, 'project');
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let releaseRows;
+const rowsGate = new Promise((resolve) => { releaseRows = resolve; });
+let releaseProject;
+const projectGate = new Promise((resolve) => { releaseProject = resolve; });
+let splash;
+let main;
+let splashShown;
+let receivedRows = false;
+let message = '';
+
+dialog.showErrorBox = (_title, text) => { message = text; };
+const handle = ipcMain.handle.bind(ipcMain);
+ipcMain.handle = (channel, handler) => handle(channel, async (...args) => {
+  if (channel === 'splash:phrases' && mode === 'phrases-error') throw new Error('Error de mensajes de prueba');
+  if (channel === 'splash:phrases' && mode === 'phrases-empty') return ' \r\n ';
+  if (channel === 'splash:phrases' && mode === 'phrases-single') return '\r\n Única frase \r\n Única frase\r\n';
+  if (channel === 'project:open' && mode === 'project-error') {
+    return { ok: false, message: 'Error de proyecto de prueba' };
+  }
+  if (channel === 'project:open' && mode === 'slow-project') await projectGate;
+  if (channel === 'excel:rows') {
+    receivedRows = true;
+    if (mode === 'slow-rows') await rowsGate;
+    if (mode === 'row-error') throw new Error('Error de filas de prueba');
+  }
+  return handler(...args);
+});
+
+if (mode === 'load-error') {
+  const loadFile = BrowserWindow.prototype.loadFile;
+  BrowserWindow.prototype.loadFile = function (file, ...args) {
+    if (file.endsWith('splash.html')) return Promise.reject(new Error('Error de carga de prueba'));
+    return loadFile.call(this, file, ...args);
+  };
+}
+
+app.on('browser-window-created', (_event, win) => {
+  win.webContents.once('did-finish-load', () => {
+    if (win.webContents.getURL().includes('/splash.html')) splash = win;
+    else if (win.webContents.getURL().includes('/index.html')) main = win;
+  });
+  win.on('show', () => {
+    if (win.webContents.getURL().includes('/splash.html')) splashShown = Date.now();
+  });
+});
+
+async function waitFor(condition, label) {
+  for (let i = 0; i < 250; i++) {
+    if (await condition()) return;
+    await delay(50);
+  }
+  throw new Error(`Condición no satisfecha: ${label}`);
+}
+
+app.on('will-quit', () => {
+  if (mode === 'cancel' || mode === 'load-error') {
+    try {
+      if (mode === 'load-error') assert.match(message, /Error de carga de prueba/);
+      if (mode === 'cancel') assert.ok(!main || main.isDestroyed());
+    } catch (error) {
+      console.error(error);
+      process.exitCode = 1;
+    }
+  }
+});
+
+require('../../src/main');
+
+(async () => {
+  try {
+    if (mode === 'load-error') return;
+    await waitFor(() => splash && splashShown && main, 'ventanas de inicio');
+    assert.equal(main.isVisible(), false);
+    assert.deepEqual(splash.getBounds(), splash.getContentBounds());
+    assert.equal(await splash.webContents.executeJavaScript('document.querySelector("img").naturalWidth > 0'), true);
+    assert.equal(await splash.webContents.executeJavaScript('document.querySelector("#version").textContent'), `Versión ${app.getVersion()}`);
+    assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.querySelector("img")).width'), '224px');
+    assert.equal(await splash.webContents.executeJavaScript('document.querySelector("h1 span").textContent'), 'Macro');
+    assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.querySelector("h1 span")).color'), 'rgb(183, 90, 255)');
+    assert.equal(await splash.webContents.executeJavaScript('document.querySelectorAll("#numbers .number").length'), 20);
+    if (mode === 'phrases-error' || mode === 'phrases-empty') {
+      await waitFor(async () => (await splash.webContents.executeJavaScript('document.querySelector("#phrase").textContent')).includes('No se pudieron cargar'), 'error de mensajes');
+    } else {
+      const phrases = mode === 'phrases-single' ? ['Única frase'] :
+        fs.readFileSync(path.join(__dirname, '..', '..', 'assets', 'WaitPhrases'), 'utf8')
+          .split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      await waitFor(async () => phrases.includes(await splash.webContents.executeJavaScript('document.querySelector("#phrase").textContent')), 'mensaje inicial');
+      if (mode === 'phrases-single') {
+        await delay(2700);
+        assert.equal(await splash.webContents.executeJavaScript('document.querySelector("#phrase").textContent'), 'Única frase');
+      }
+      if (mode === 'slow-project') {
+        splash.webContents.debugger.attach('1.3');
+        await splash.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', {
+          features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+        });
+        assert.equal(await splash.webContents.executeJavaScript('getComputedStyle(document.querySelector("#numbers")).display'), 'none');
+        await splash.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [] });
+        splash.webContents.debugger.detach();
+        const first = await splash.webContents.executeJavaScript('document.querySelector("#phrase").textContent');
+        await waitFor(async () => {
+          const next = await splash.webContents.executeJavaScript('document.querySelector("#phrase").textContent');
+          return next !== first && phrases.includes(next);
+        }, 'cambio de mensaje');
+      }
+    }
+    if (mode === 'cancel') {
+      await splash.webContents.executeJavaScript('setTimeout(() => document.querySelector("#close").click(), 0); true');
+      return;
+    }
+    if (mode === 'slow-rows') {
+      await waitFor(() => receivedRows, 'solicitud inicial de filas');
+      ipcMain.emit('startup:ready', { sender: splash.webContents, senderFrame: splash.webContents.mainFrame });
+      await delay(Math.max(0, splashShown + 5400 - Date.now()));
+      assert.equal(main.isVisible(), false, 'no debe mostrarse antes de recibir las filas');
+      releaseRows();
+    }
+    if (mode === 'slow-project') {
+      await delay(Math.max(0, splashShown + 5400 - Date.now()));
+      assert.equal(main.isVisible(), false, 'no debe mostrarse antes de recuperar el proyecto');
+      releaseProject();
+    }
+    await waitFor(() => main.isVisible(), 'ventana principal visible');
+    assert.ok(Date.now() - splashShown >= 5000, 'el splash debe permanecer visible cinco segundos');
+    await waitFor(() => splash.isDestroyed(), 'pantalla de inicio cerrada');
+    if (mode === 'slow-rows') {
+      assert.match(await main.webContents.executeJavaScript('document.querySelector("#rows").textContent'), /valor de prueba/);
+    } else if (mode === 'project-error' || mode === 'row-error') {
+      assert.equal(await main.webContents.executeJavaScript('document.querySelector("#error").hidden'), false);
+      assert.match(await main.webContents.executeJavaScript('document.querySelector("#errorMsg").textContent'), /Error de (proyecto|filas) de prueba/);
+    } else {
+      assert.equal(await main.webContents.executeJavaScript('!!document.querySelector("#pick")'), true);
+    }
+    app.exit(0);
+  } catch (error) {
+    console.error(error);
+    app.exit(1);
+  }
+})();

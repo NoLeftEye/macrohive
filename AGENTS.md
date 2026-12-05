@@ -38,10 +38,13 @@ virtualizada.
 | [`package.json`](package.json) | Punto de entrada, scripts y dependencias de ejecución y desarrollo. |
 | [`package-lock.json`](package-lock.json) | Versiones resueltas del árbol de dependencias de npm. |
 | [`forge.config.js`](forge.config.js) | Configuración de empaquetado y formatos de distribución de Electron Forge. |
+| [`assets/Macrohive.ico`](assets/Macrohive.ico), [`assets/Macrohive.png`](assets/Macrohive.png) y [`assets/WaitPhrases`](assets/WaitPhrases) | Icono de Windows, logo y frases de la pantalla de inicio. |
 | [`src/main.js`](src/main.js) | Ciclo de vida y ventana Electron (incluido el overlay nativo en Windows), directorio del proyecto, diálogo de archivos, manejadores IPC y coordinación del proceso de análisis. |
 | [`src/settings.js`](src/settings.js) | Validación, carga y escritura atómica de `Macrohive.config.json`. |
 | [`src/preload.js`](src/preload.js) | Puente que expone `window.api` a la interfaz mediante `contextBridge`. |
+| [`src/splash-preload.js`](src/splash-preload.js) | Puente aislado para solicitar las frases del splash. |
 | [`src/renderer/index.html`](src/renderer/index.html) | Estructura persistente, navegación, campo de búsqueda y política de seguridad de contenido. |
+| [`src/renderer/splash.html`](src/renderer/splash.html), [`splash.css`](src/renderer/splash.css) y [`splash.js`](src/renderer/splash.js) | Presentación local de inicio en Windows y versión suministrada por el proceso principal. |
 | [`src/renderer/action-bar.js`](src/renderer/action-bar.js) | Sintaxis, sugerencias y presentación de errores de la barra de acciones. |
 | [`src/renderer/renderer.js`](src/renderer/renderer.js) | Ciclo de vida de secciones, interacción, carga, pestañas, caché y renderizado virtual de filas. |
 | [`src/renderer/logic-model.js`](src/renderer/logic-model.js) | Contrato y validación de documentos lógicos, referencias y compatibilidad con metadatos de hojas. |
@@ -49,7 +52,8 @@ virtualizada.
 | [`src/renderer/logic-view.js`](src/renderer/logic-view.js) | Editor de lógicas y ciclo de vida de su interfaz. |
 | [`src/renderer/report-view.js`](src/renderer/report-view.js) | Árbol de reportes y presentación virtualizada de resultados por hoja. |
 | [`src/renderer/analysis-view.js`](src/renderer/analysis-view.js) | Configuración, vista previa y gráficas SVG de resúmenes por lógica. |
-| [`src/renderer/data-toolbar.js`](src/renderer/data-toolbar.js) | Controles de filtros y programación de refresco en Vista de datos. |
+| [`src/renderer/data-toolbar.js`](src/renderer/data-toolbar.js) | Controles de filtros, columnas calculadas y programación de refresco en Vista de datos. |
+| [`src/renderer/calc-dialog.js`](src/renderer/calc-dialog.js) | Editor y sugerencias de fórmulas, y modal de progreso de columnas calculadas. |
 | [`src/renderer/styles.css`](src/renderer/styles.css) | Apariencia y dimensiones de la interfaz y la cuadrícula. |
 | [`src/worker/worker.js`](src/worker/worker.js) | Proceso auxiliar: abre e hidrata el proyecto SQLite, carga Excel o API, conserva los datos de las hojas y devuelve metadatos o filas. |
 | [`src/worker/report-engine.js`](src/worker/report-engine.js) | Evaluación de filtros, agrupaciones, medidas y consulta acotada de resultados. |
@@ -58,9 +62,11 @@ virtualizada.
 | [`src/worker/sort.js`](src/worker/sort.js) | Comparación estable de filas por tipo, con vacíos al final. |
 | [`src/worker/excel-parser.js`](src/worker/excel-parser.js) | Lectura con ExcelJS, validación y conversión de celdas. |
 | [`src/worker/report-export.js`](src/worker/report-export.js) | Exportación streaming del reporte vigente a Excel y validación de sus límites. |
-| [`src/worker/db.js`](src/worker/db.js) | SQLite (`better-sqlite3`): guarda y recupera origen, filas originales y tipos explícitos en `column_types`. |
+| [`src/worker/db.js`](src/worker/db.js) | SQLite (`better-sqlite3`): guarda y recupera fuentes, filas, tipos explícitos y definiciones de columnas calculadas. |
 | [`src/worker/typing.js`](src/worker/typing.js) | Perfilado y conversión estricta y reversible de columnas; los decimales tipados usan `big.js`. |
 | [`src/worker/typing-document.js`](src/worker/typing-document.js) | Formato JSON de tipado y validación de hojas, columnas y compatibilidad antes de importar. |
+| [`src/worker/formula.js`](src/worker/formula.js) | Análisis, referencias y evaluación decimal de fórmulas de columnas calculadas. |
+| [`src/worker/calculated.js`](src/worker/calculated.js) | Validación, cálculo, dependencias y reconstrucción de columnas calculadas. |
 | [`src/worker/api-source.js`](src/worker/api-source.js) | Origen API: valida configuración y respuesta, ejecuta y prueba peticiones HTTP/HTTPS, detecta rutas candidatas y convierte un arreglo JSON de objetos en una hoja. |
 | [`src/renderer/source-view.js`](src/renderer/source-view.js) | Vista Origen de datos: selector de tipo y formulario exclusivo Excel o API. |
 | [`src/renderer/settings-view.js`](src/renderer/settings-view.js) | Vista Configuración: grupos y selector de color de acento. |
@@ -72,6 +78,7 @@ virtualizada.
 | [`test/analysis.test.js`](test/analysis.test.js) | Pruebas de selección y validación de datos para gráficas. |
 | [`test/data-view.test.js`](test/data-view.test.js) | Pruebas de filtros y programación de refresco. |
 | [`test/typing.test.js`](test/typing.test.js) | Pruebas de conversiones, precisión decimal, fechas y documentos de tipado. |
+| [`test/calculated.test.js`](test/calculated.test.js) | Pruebas de fórmulas, dependencias, persistencia y reconstrucción de columnas calculadas. |
 | [`test/ui.test.js`](test/ui.test.js) y [`test/fixtures`](test/fixtures) | Pruebas de interfaz Electron y de importación/exportación mediante IPC. |
 | [`.gitignore`](.gitignore) | Exclusiones de Git, incluidas `node_modules` y `.env`. |
 
@@ -86,7 +93,7 @@ index.html + styles.css + renderer.js
             |               +---- typing-view.js
             |               +---- report-view.js
             |               +---- analysis-view.js
-            |               +---- data-toolbar.js
+            |               +---- data-toolbar.js ---- calc-dialog.js
             |               +---- source-view.js (Excel o API)
             |                       | estado y metadatos en el renderer
             | window.api (contextBridge)
@@ -101,6 +108,7 @@ index.html + styles.css + renderer.js
             |                 |
             |                 +---- db.js ---- SQLite: TEMP/proyecto
             +---- typing.js y typing-document.js ---- big.js
+            +---- calculated.js ---- formula.js ---- big.js
             +---- excel-parser.js ---- ExcelJS ---- archivo .xlsx
             +---- api-source.js ------ fetch ---- API HTTP/HTTPS
 ```
@@ -169,6 +177,24 @@ tanto, la memoria de las filas del worker no se libera al cambiar de sección.
 En Windows el overlay de Electron proporciona los controles nativos de ventana;
 en otras plataformas se conserva la barra de título nativa.
 
+En Windows el proceso principal muestra una ventana de inicio independiente sin
+marco, desplazable y con botón de cierre. Esta muestra el logo y
+`app.getVersion()`, mientras la ventana principal permanece oculta.
+El splash rota aleatoriamente las líneas no vacías de `assets/WaitPhrases`
+cada 2,5 segundos, sin repetir la frase anterior cuando hay varias distintas;
+informa si no puede cargar el archivo. Los números decorativos se ocultan si
+el sistema solicita movimiento reducido.
+La ventana de inicio se mantiene al menos cinco segundos desde que se muestra y
+hasta que el renderer recupera el proyecto y presenta las primeras filas de la
+vista inicial, si existen. Si la recuperación o la consulta de filas falla, la
+ventana principal muestra el error después de la espera mínima. Cerrar el splash
+cancela el inicio; un fallo al cargar una ventana o la salida de su renderer
+durante el inicio se notifica y cancela el arranque. Las ventanas usan sandbox
+y aislamiento de contexto. El icono ICO se configura para la ventana, el
+ejecutable y el instalador Squirrel; el identificador de aplicación de Windows
+empaquetada coincide con el de sus accesos directos Squirrel. Linux y macOS
+conservan su comportamiento previo.
+
 Configuración muestra el grupo Apariencia y guarda el color de acento en
 `Macrohive.config.json`, junto al ejecutable empaquetado o en la raíz del
 proyecto en desarrollo. Al inicio se crea con `{"appearance":{"accentColor":"#007acc"}}`
@@ -206,14 +232,16 @@ La validación se efectúa en el worker antes de modificar filtros, y la revisi�
 impide aplicar el filtro si los datos cambian entre validación y preparación.
 
 En fuentes API se puede refrescar manualmente o programar un intervalo entero
-entre 1 y 86400 segundos. El temporizador y la cuenta regresiva viven en el
+entre 1 y 86400 segundos; con columnas calculadas el mínimo es 15 segundos.
+El temporizador y la cuenta regresiva viven en el
 worker, por fuente y durante la sesión; continúan al cambiar de sección y se
 detienen al cerrar o reabrir el proyecto. El intervalo siguiente comienza al
 terminar la petición anterior, sin solaparse con ella. Los errores se notifican
 y la programación reintenta tras otro intervalo. Detener o cambiar la
 programación invalida el resultado pendiente antes de persistirlo. Las cargas y
 refrescos se serializan, y cada actualización invalida cachés y reportes como
-una actualización manual, incluyendo el descarte de tipado de esa fuente.
+una actualización manual. Se descarta el tipado previo de esa fuente salvo el
+tipo Número de las columnas calculadas reconstruidas.
 
 ### Tipado de datos
 
@@ -222,7 +250,8 @@ para Original o `text`, `number`, `date` y `boolean` para tipos explícitos.
 Un valor SQL `NULL` significa que todas las columnas están en Original. El worker
 conserva los datos originales y materializa las conversiones; antes de persistir
 una indicación valida la columna completa y verifica la revisión del dataset.
-Sustituir o actualizar una fuente descarta solo su tipado; cambiar tipos o
+Sustituir o actualizar una fuente descarta solo su tipado, salvo el tipo Número
+de las columnas calculadas reconstruidas al refrescar una API; cambiar tipos o
 fuentes invalida el reporte y los órdenes en caché.
 
 Importar y exportar usa JSON versionado con todas las hojas y columnas. Al
@@ -234,7 +263,9 @@ El documento usa `format: "macrohive-column-types"`, `version: 1` y
 `sheets: [{ name, columns: [{ name, type }] }]`; `type` puede ser `null` o
 uno de los tipos explícitos indicados arriba. No se admiten hojas o columnas
 duplicadas, faltantes o adicionales. Importar reemplaza las indicaciones de todas
-las hojas, incluyendo las que vuelven a Original mediante `null`.
+las hojas, incluyendo las que vuelven a Original mediante `null`. El tipo de una
+columna calculada o usada por una fórmula está bloqueado: importar solo permite
+conservar su tipo.
 
 La vista ofrece solo tipos compatibles, permite volver a Original y muestra
 hasta tres ejemplos por tipo incompatible en el tooltip. Sus conteos y el panel
@@ -250,6 +281,33 @@ redondea a seis decimales, mitad hacia arriba. Las fechas se comparan como días
 de calendario, sin zona horaria, y permiten mínimo y máximo. Las reglas de
 entrada y límites están en el README. Las lógicas no incluyen el tipado y las
 columnas Original conservan su semántica anterior.
+
+### Columnas calculadas
+
+Se crean desde la barra de la Vista de datos («Columna calculada») con una
+fórmula `Fuente.Columna` combinada con `+ - * /`, signo unario y paréntesis
+(nombres con espacios o puntos se escriben entre comillas JSON). Solo se usan
+columnas numéricas (tipo Número explícito o implícito, vacíos = 0) de la misma
+fuente y anteriores a la calculada. Las fórmulas también admiten constantes
+numéricas, con un máximo de 2000 caracteres; los nombres de columna admiten
+hasta 255 caracteres. `formula.js` analiza y evalúa con `big.js`;
+`calculated.js` añade, edita, elimina y reconstruye (`rebuild`) columnas.
+El resultado se guarda como valor fijo (decimal) en SQLite, con tipo `number`
+y la definición en `sheets.calculated` (JSON alineado con encabezados:
+`null` o `{ formula }`; esquema v3). Las columnas calculadas no pueden
+cambiar de tipo, como tampoco las columnas usadas por una fórmula; importar
+tipado no puede cambiarlos. Al editar se recalculan las columnas calculadas
+posteriores, y no se elimina una que otra calculada use. Los mensajes `calc-add`,
+`calc-update` y `calc-remove` (IPC `calc:add`, `calc:update`, `calc:remove`,
+puente `addCalculatedColumn`, `updateCalculatedColumn`,
+`removeCalculatedColumn`) comparten el canal de progreso; el cálculo emite
+`{ calculating: true, rows, total }` y la interfaz muestra el modal bloqueante
+«Calculando..» (`calc-dialog.js`). Al
+refrescar una API se recalculan antes de persistir; con columnas calculadas el
+refresco mínimo (manual y programado) es de 15 s. Una programación existente
+con intervalo menor se ajusta a 15 s al agregar columnas calculadas. Si falla
+el recálculo no se guardan los datos nuevos. Un origen Excel nuevo descarta las
+columnas calculadas.
 
 ### Lógicas
 
@@ -440,21 +498,26 @@ tipados se guardan como números de Excel y pueden perder precisión.
 | `pickFile()` / `excel:pick` | Abre el diálogo nativo; devuelve una ruta o `null` si se cancela. |
 | `pathForFile(file)` | Obtiene en preload la ruta de un archivo arrastrado mediante `webUtils`. |
 | `listExcelSheets(filePath)` / `excel:sheets` | Devuelve los nombres de hojas del libro para su selección. |
-| `loadExcel(filePath, sheetNames, replaceId)` / `excel:load` | Agrega las hojas seleccionadas o sustituye una fuente Excel; devuelve `{ ok: true, sheets, sources }` o `{ ok: false, validation, message }`. Cada hoja tiene `{ name, headers, rowCount, columnTypes }`. |
+| `loadExcel(filePath, sheetNames, replaceId)` / `excel:load` | Agrega las hojas seleccionadas o sustituye una fuente Excel; devuelve `{ ok: true, sheets, sources }` o `{ ok: false, validation, message }`. Cada hoja tiene `{ name, headers, rowCount, columnTypes, calculated, numeric }`; los tres últimos arreglos están alineados con los encabezados. |
 | `loadApi(config)` / `api:load` | Agrega la API configurada; devuelve `{ ok: true, sheets, sources }` o `{ ok: false, validation, message }`. |
-| `refreshApi(sourceId)` / `api:refresh` | Vuelve a consultar la API guardada y sustituye solo esa fuente. Devuelve el mismo resultado que `loadApi`. |
-| `scheduleApi(sourceId, seconds)` / `api:schedule` | Programa la fuente API con segundos enteros de 1 a 86400; `null` detiene la programación. |
+| `refreshApi(sourceId)` / `api:refresh` | Vuelve a consultar la API guardada y sustituye solo esa fuente. Con columnas calculadas exige 15 s desde la última carga y las reconstruye. Devuelve el mismo resultado que `loadApi`. |
+| `scheduleApi(sourceId, seconds)` / `api:schedule` | Programa la fuente API con segundos enteros de 1 a 86400, o de 15 a 86400 si tiene columnas calculadas; `null` detiene la programación. |
 | `onScheduleEvent(callback)` / `api:schedule-event` | Notifica estado, tiempo restante, detención, errores, actualización con `sheets` y `sources`, o salida del worker. |
 | `testApi(config)` / `api:test` | Prueba la petición sin guardar el dataset; devuelve estado, duración, columnas/registros y candidatas, o un error. |
 | `openProject()` / `project:open` | Abre o crea la base SQLite y devuelve `{ ok: true, sheets, sources }`. Cada fuente incluye `id`, `type`, `config`, `loadedAt`, `name` y `rowCount`, alineada con `sheets`. |
+| `startupReady()` / `startup:ready` | Notifica que el renderer principal terminó el arranque y preparó las primeras filas o mostró un error. En Windows permite cerrar el splash tras el mínimo de cinco segundos; el proceso principal verifica el emisor. |
+| `splashApi.getPhrases()` / `splash:phrases` | Lee el archivo UTF-8 de frases; el proceso principal acepta solo solicitudes del renderer principal del splash y propaga errores de lectura. |
 | `getSettings()` / `settings:get` | Devuelve la configuración de aplicación cargada al iniciar. |
 | `setAccentColor(color)` / `settings:set-accent` | Valida un color hexadecimal `#rrggbb`, lo guarda y devuelve la configuración actualizada. |
-| `onProgress(callback)` / `excel:progress` | Entrega objetos `{ sheet, rows }`; la notificación final de cada hoja también contiene `done: true`. |
+| `onProgress(callback)` / `excel:progress` | Entrega objetos `{ sheet, rows }` al leer Excel, `{ calculating: true, rows, total }` al calcular columnas o `{ saving: true }` al guardar; la notificación final de cada hoja Excel también contiene `done: true`. |
+| `addCalculatedColumn(sheet, name, formula)` / `calc:add` | Agrega una columna calculada a la hoja indicada por índice. Devuelve `{ ok: true, sheets, sources }` o `{ ok: false, validation, message }`. |
+| `updateCalculatedColumn(sheet, column, formula)` / `calc:update` | Cambia la fórmula de una columna por índice y recalcula las posteriores; devuelve el mismo resultado que `calc:add`. |
+| `removeCalculatedColumn(sheet, column)` / `calc:remove` | Elimina una columna calculada por índice si ninguna otra depende de ella; devuelve el mismo resultado que `calc:add`. |
 | `getRows(sheet, start, count, sort)` / `excel:rows` | Recibe el índice de hoja, inicio, cantidad y orden opcional `{ column, direction }`; devuelve un arreglo de filas, cada una un arreglo de valores. |
 | `prepareDataView(sheet, filters, sort, revision)` / `data:view` | Valida filtros `{ column, operator, value }` y orden, prepara la vista y devuelve `{ viewId, rowCount }`; `revision` opcional rechaza datos obsoletos. |
 | `validateDataFilters(sheet, filters)` / `data:validate` | Valida los filtros sin modificar la vista y devuelve la revisión del dataset. |
 | `getDataViewRows(viewId, start, count)` / `data:rows` | Devuelve hasta 200 filas de la vista vigente; rechaza identificadores obsoletos. |
-| `getTypingProfile(sheet)` / `typing:profile` | Devuelve `{ revision, columns }` con tipo observado, tipos compatibles y ejemplos de incompatibilidad por columna. |
+| `getTypingProfile(sheet)` / `typing:profile` | Devuelve `{ revision, columns }` con tipo observado, tipos compatibles, ejemplos de incompatibilidad y `locked` por columna. |
 | `applyColumnType(sheet, column, columnType, revision)` / `typing:apply` | Aplica un tipo explícito o `null` para Original; valida revisión y compatibilidad y devuelve `{ revision, sheets }`. |
 | `importTyping(revision)` / `typing:import` | Abre y valida un documento de tipado; devuelve `{ revision, sheets }` tras aplicarlo o `null` si se cancela. |
 | `exportTyping()` / `typing:export` | Exporta el tipado actual mediante un diálogo nativo; devuelve `true` si guardó o `false` si se canceló. |
@@ -469,8 +532,9 @@ tipados se guardan como números de Excel y pueden perder precisión.
 
 Entre `main.js` y `worker.js`, las solicitudes `project-open`, `excel-sheets`, `load`,
 `load-api`, `refresh-api`, `schedule-refresh`, `test-api`, `rows`, `data-view`, `data-validate`, `data-view-rows`, `typing-profile`, `typing-apply`,
-`typing-import`, `typing-export`, `report`, `report-entries`, `report-summary` y
-`report-toggle` y `report-export` llevan un `id`. El worker responde con el mismo `id` y un tipo
+`typing-import`, `typing-export`, `calc-add`, `calc-update`, `calc-remove`,
+`report`, `report-entries`, `report-summary`, `report-toggle` y `report-export`
+llevan un `id`. El worker responde con el mismo `id` y un tipo
 `progress`, `loaded`, `excel-sheets`, `tested`, `rows`, `data-view`, `data-validate`, `schedule-refresh`, `report`, `report-entries`,
 `report-summary`, `report-toggle`, `typing-profile`, `typing-applied`,
 `typing-export`, `report-export` o `error`. Los errores incluyen `message` y
@@ -514,6 +578,7 @@ cifrado; la restauración de inicio lee SQLite y no vuelve a solicitar la API.
 | Retención de datos, solicitudes de filas o ciclo de vida del worker | `worker.js` y `main.js`; revisar también la caché y el renderizado en `renderer.js`. El worker conserva las filas hasta una nueva carga o su terminación. |
 | Ubicación, esquema o transacciones de persistencia | `main.js` (directorio del proyecto), `db.js`, `worker.js` y `test/source.test.js`; mantener sincronizada la descripción de restauración al inicio y reemplazo del dataset. |
 | Tipado, compatibilidad o documentos JSON de tipos | `typing-view.js`, `typing.js`, `typing-document.js`, `db.js`, `worker.js`, `main.js` y `preload.js`; revisar cálculos y presentación en `report-engine.js`, `sort.js`, `report-view.js` y `renderer.js`. Cubrir conversión, persistencia e IPC con `test/typing.test.js`, `test/source.test.js` y `test/fixtures/report-ipc-runner.cjs`. |
+| Fórmulas o columnas calculadas | `formula.js`, `calculated.js`, `db.js`, `worker.js`, `main.js`, `preload.js`, `data-toolbar.js`, `calc-dialog.js`, `renderer.js` y `typing-document.js`; revisar bloqueos de tipado, recálculo y límites de refresco API. Probar `test/calculated.test.js` y los flujos afectados. |
 | Editor, tablas, modales o expresiones de Lógicas | `logic-view.js` y `styles.css`; revisar el montaje y estado de sesión en `renderer.js` y los flujos de interfaz en `test/fixtures/ui-runner.cjs`. |
 | Cálculo o visualización de Reportes | `report-engine.js`, `worker.js`, `main.js`, `preload.js`, `report-view.js`, `renderer.js` y `styles.css`; revisar las pruebas del motor y el flujo IPC de reportes. |
 | Gráficas o documentos de Análisis | `analysis-view.js`, `logic-model.js`, `renderer.js` y `styles.css`; revisar la compatibilidad de documentos, las pruebas de `test/analysis.test.js` y el flujo Electron de `test/fixtures/analysis-ipc-runner.cjs`. |

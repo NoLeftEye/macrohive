@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const Database = require('better-sqlite3');
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const MAX_SOURCES = 5;
 
 function openProject(dir, name = 'proyecto') {
@@ -40,6 +40,9 @@ function openProject(dir, name = 'proyecto') {
       loaded_at TEXT NOT NULL
     );
   `);
+  if (!db.prepare('PRAGMA table_info(sheets)').all().some((column) => column.name === 'calculated')) {
+    db.exec('ALTER TABLE sheets ADD COLUMN calculated TEXT');
+  }
   db.transaction(() => {
     const version = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get();
     if (version && Number(version.value) > SCHEMA_VERSION) throw new Error('La versión del proyecto no es compatible.');
@@ -74,14 +77,29 @@ function saveDataset(db, source, sheets) {
 }
 
 function loadDataset(db) {
-  const sheetRows = db.prepare('SELECT id, name, headers, column_types FROM sheets ORDER BY position').all();
+  const sheetRows = db.prepare('SELECT id, name, headers, column_types, calculated FROM sheets ORDER BY position').all();
   const selectRows = db.prepare('SELECT data FROM rows WHERE sheet_id = ? ORDER BY idx');
   return sheetRows.map((s) => ({
     name: s.name,
     headers: JSON.parse(s.headers),
     rows: selectRows.all(s.id).map((r) => JSON.parse(r.data)),
     ...(s.column_types === null ? {} : { columnTypes: JSON.parse(s.column_types) }),
+    ...(s.calculated === null ? {} : { calculated: JSON.parse(s.calculated) }),
   }));
+}
+
+// Reescribe encabezados, tipos, columnas calculadas y filas de una hoja en una transacción.
+function saveSheet(db, position, sheet) {
+  db.transaction(() => {
+    const row = db.prepare('SELECT id FROM sheets WHERE position = ?').get(position);
+    if (!row) throw new Error('La hoja ya no está disponible.');
+    const types = sheet.columnTypes && sheet.columnTypes.some((type) => type !== null) ? JSON.stringify(sheet.columnTypes) : null;
+    const calculated = sheet.calculated && sheet.calculated.some(Boolean) ? JSON.stringify(sheet.calculated) : null;
+    db.prepare('UPDATE sheets SET headers = ?, column_types = ?, calculated = ?, row_count = ? WHERE id = ?')
+      .run(JSON.stringify(sheet.headers), types, calculated, sheet.rows.length, row.id);
+    const update = db.prepare('UPDATE rows SET data = ? WHERE sheet_id = ? AND idx = ?');
+    sheet.rows.forEach((data, index) => update.run(JSON.stringify(data), row.id, index));
+  })();
 }
 
 function saveColumnTypes(db, position, types) {
@@ -142,8 +160,10 @@ function saveSources(db, additions, replaceId = null) {
         const row = db.prepare('SELECT sheet_id FROM sources WHERE id = ?').get(replaceId);
         sheetId = row.sheet_id;
         db.prepare('DELETE FROM rows WHERE sheet_id = ?').run(sheetId);
-        db.prepare('UPDATE sheets SET headers = ?, row_count = ?, column_types = NULL WHERE id = ?')
-          .run(JSON.stringify(sheet.headers), sheet.rows.length, sheetId);
+        const types = sheet.columnTypes && sheet.columnTypes.some((type) => type !== null) ? JSON.stringify(sheet.columnTypes) : null;
+        const calculated = sheet.calculated && sheet.calculated.some(Boolean) ? JSON.stringify(sheet.calculated) : null;
+        db.prepare('UPDATE sheets SET headers = ?, row_count = ?, column_types = ?, calculated = ? WHERE id = ?')
+          .run(JSON.stringify(sheet.headers), sheet.rows.length, types, calculated, sheetId);
         db.prepare('UPDATE sources SET config = ?, loaded_at = ? WHERE id = ?')
           .run(JSON.stringify(source.config), loadedAt, replaceId);
       } else {
@@ -156,4 +176,4 @@ function saveSources(db, additions, replaceId = null) {
   })();
 }
 
-module.exports = { openProject, saveDataset, loadDataset, saveColumnTypes, saveAllColumnTypes, getSource, getSources, saveSources, MAX_SOURCES };
+module.exports = { openProject, saveDataset, loadDataset, saveColumnTypes, saveAllColumnTypes, saveSheet, getSource, getSources, saveSources, MAX_SOURCES };
