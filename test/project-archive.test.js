@@ -131,3 +131,20 @@ test('no reemplaza el destino si no se puede preparar el archivo', async (t) => 
   await assert.rejects(Archive.createArchive(dir, destination));
   assert.equal(await fs.readFile(destination, 'utf8'), 'anterior');
 });
+
+test('limpia el temporal y conserva el destino si falla la publicación', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'macrohive-archive-publish-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const source = path.join(dir, 'source');
+  const destination = path.join(dir, 'existente.mhv');
+  await fs.mkdir(source);
+  await fs.mkdir(destination);
+  await fs.writeFile(path.join(destination, 'conservar'), 'anterior');
+  for (const name of Archive.FILES) {
+    await fs.writeFile(path.join(source, name), name === 'manifest.json'
+      ? JSON.stringify(Archive.MANIFEST) : name);
+  }
+  await assert.rejects(Archive.createArchive(source, destination));
+  assert.equal(await fs.readFile(path.join(destination, 'conservar'), 'utf8'), 'anterior');
+  assert.deepEqual((await fs.readdir(dir)).sort(), ['existente.mhv', 'source']);
+});

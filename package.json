@@ -1,6 +1,6 @@
 {
   "name": "macrohive",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Analizador de Información",
   "main": "src/main.js",
   "scripts": {

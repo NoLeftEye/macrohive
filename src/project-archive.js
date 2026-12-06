@@ -5,7 +5,7 @@ const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { crc32 } = require('node:zlib');
 const { randomUUID } = require('node:crypto');
-const archiver = require('archiver');
+const { ZipArchive } = require('archiver');
 const yauzl = require('yauzl');
 
 const FILES = ['manifest.json', 'proyecto', 'logicas.json', 'filtros.json'];
@@ -35,8 +35,8 @@ async function createArchive(directory, destination) {
     }
   }
   const temporary = path.join(path.dirname(destination), `.macrohive-${randomUUID()}.tmp`);
+  const archive = new ZipArchive({ zlib: { level: 6 } });
   const output = fs.createWriteStream(temporary, { flags: 'wx' });
-  const archive = archiver('zip', { zlib: { level: 6 } });
   archive.on('warning', (error) => archive.destroy(error));
   let finished;
   try {

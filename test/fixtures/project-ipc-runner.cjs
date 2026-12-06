@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const ExcelJS = require('exceljs');
 const Archive = require('../../src/project-archive');
 const State = require('../../src/project-state');
 
@@ -127,6 +128,54 @@ app.on('browser-window-created', (_event, win) => {
       await waitFor('!document.querySelector("#error").hidden');
       assert.equal(fs.readFileSync(path.join(projectDir, 'ajeno.txt'), 'utf8'), 'no borrar');
       assert.equal(await evaluate('state.sources.length'), 1);
+      fs.unlinkSync(path.join(projectDir, 'ajeno.txt'));
+      await click('errorOk');
+      await click('menu-new-project');
+      await waitFor('!document.querySelector("#menu-button").disabled && !!document.querySelector("#sourceAdd")');
+
+      const excelFile = path.join(directory, 'datos.xlsx');
+      const logicFile = path.join(directory, 'logicas-importar.json');
+      const excel = new ExcelJS.Workbook();
+      excel.addWorksheet('Ventas').addRows([['Categoría', 'Importe'], ['A', 10], ['B', 20]]);
+      await excel.xlsx.writeFile(excelFile);
+      fs.writeFileSync(logicFile, JSON.stringify({
+        format: 'mci-auditor-logic', version: 3, kind: 'document', folders: [],
+        logics: ['Primera', 'Segunda'].map((name, order) => ({
+          id: `logic-${order}`, folderId: null, order, name,
+          groups: [{ sheet: 'Ventas', column: 'Categoría' }],
+          measures: [{ sheet: 'Ventas', column: 'Importe', operation: 'sum' }],
+          conditions: [],
+          analyses: [{ name: `Análisis ${order + 1}`, type: 'bar', sheet: 'Ventas',
+            group: 'Categoría', measure: { operation: 'sum', column: 'Importe' } }],
+        })),
+      }));
+      selected = excelFile;
+      await evaluate('document.querySelector("#sourceAdd").click(); document.querySelector("#pick").click()');
+      await waitFor('!!document.querySelector(".source-sheet-dialog[open]")');
+      await evaluate(`(() => {
+        const input = document.querySelector('.source-sheet-list input');
+        input.checked = true; input.dispatchEvent(new Event('change', { bubbles: true }));
+        document.querySelector('.source-sheet-dialog button[type=submit]').click();
+      })()`);
+      await waitFor('!!document.querySelector("#sheetView")');
+      selected = logicFile;
+      await evaluate(`document.querySelector('[data-section="logic"]').click(); document.querySelector('[data-action="import"]').click()`);
+      await waitFor('state.logics.length === 2');
+      await click('menu-save-project');
+      await waitFor('!document.querySelector("#menu-button").disabled');
+      await click('menu-new-project');
+      await waitFor('!document.querySelector("#menu-button").disabled && !!document.querySelector("#sourceAdd")');
+      selected = file;
+      await click('menu-open-project');
+      await waitFor('!document.querySelector("#menu-button").disabled && !!document.querySelector("#sheetView")');
+      assert.deepEqual(await evaluate('window.api.getRows(0, 0, 2)'), [['A', 10], ['B', 20]]);
+      assert.deepEqual(await evaluate('state.sheets[0].columnTypes'), [null, null]);
+      assert.deepEqual(await evaluate('state.logics.map(logic => [logic.name, logic.analyses[0].name])'),
+        [['Primera', 'Análisis 1'], ['Segunda', 'Análisis 2']]);
+      for (let i = 0; i < 2; i++) {
+        const report = await evaluate(`window.api.createReport(state.logics[${i}])`);
+        assert.equal(report.sheets.length, 1);
+      }
     } catch (error) {
       console.error(error);
       result = 1;
