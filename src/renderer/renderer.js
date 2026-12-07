@@ -41,6 +41,13 @@ function showScheduleError(message) {
   else flushScheduleErrors();
 }
 
+function reportNameMigration(changes) {
+  if (!changes?.length) return;
+  persistProjectState();
+  showScheduleError('Se renombraron lógicas del proyecto:\n' +
+    changes.map(({ from, to }) => `${from} → ${to}`).join('\n'));
+}
+
 function persistProjectState() {
   if (!projectStateReady) {
     showScheduleError('No se guardaron los cambios: no se pudo cargar la configuración del proyecto.');
@@ -380,6 +387,7 @@ function applyProject(result) {
   if (state.sourceType === 'api') applyApiForm(result.sources[0].config);
   applyLoaded(result);
   projectStateReady = true;
+  reportNameMigration(result.projectState.nameChanges);
   state.loading = false;
   showSection(state.sheets.length ? 'excel' : 'source', true);
 }
@@ -804,6 +812,7 @@ async function init() {
         state.dataFilters = new Map(saved.filters.map(({ id, filters }) => [id, filters]));
       }
       projectStateReady = true;
+      reportNameMigration(saved?.nameChanges);
       if (res.sources?.length) {
         state.sourceType = res.sources[0].type;
         if (res.sources[0].type === 'api') applyApiForm(res.sources[0].config);

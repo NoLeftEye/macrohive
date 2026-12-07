@@ -11,6 +11,7 @@ const directory = process.env.MACROHIVE_PROJECT_TEST_DIR;
 const projectDir = path.join(directory, 'TEMP');
 const file = path.join(directory, 'guardado.mhv');
 const invalidFile = path.join(directory, 'invalido.mhv');
+const legacyFile = path.join(directory, 'anterior.mhv');
 app.getAppPath = () => directory;
 process.env.MACROHIVE_PROJECT_DIR = projectDir;
 let choice = 1;
@@ -78,6 +79,14 @@ app.on('browser-window-created', (_event, win) => {
       assert.equal(restored.projectState.logics[0].analyses[0].name, 'Nuevo análisis');
       assert.deepEqual(restored.projectState.filters[0].filters,
         [{ column: 'valor', operator: '>', value: '10' }]);
+      const legacyStage = path.join(directory, 'legacy-stage');
+      fs.mkdirSync(legacyStage);
+      await Archive.extractArchive(file, legacyStage);
+      const legacyStateFile = path.join(legacyStage, State.LOGICS_FILE);
+      const legacyState = JSON.parse(fs.readFileSync(legacyStateFile, 'utf8'));
+      legacyState.logics[0].name = 'Lógica anterior';
+      fs.writeFileSync(legacyStateFile, JSON.stringify(legacyState));
+      await Archive.createArchive(legacyStage, legacyFile);
 
       choice = 0;
       saveCanceled = true;
@@ -91,6 +100,17 @@ app.on('browser-window-created', (_event, win) => {
       assert.equal(await evaluate('state.sources.length'), 0);
       assert.equal(await evaluate('state.logics.length'), 0);
 
+      selected = legacyFile;
+      await click('menu-open-project');
+      await waitFor('!document.querySelector("#error").hidden');
+      assert.match(await evaluate('document.querySelector("#errorMsg").textContent'), /Lógica anterior.*Logica_anterior/s);
+      assert.equal(await evaluate('state.logics[0].name'), 'Logica_anterior');
+      await evaluate('projectWrites');
+      assert.equal(JSON.parse(fs.readFileSync(path.join(projectDir, State.LOGICS_FILE), 'utf8')).logics[0].name, 'Logica_anterior');
+      await click('errorOk');
+      await click('menu-new-project');
+      await waitFor('!document.querySelector("#menu-button").disabled && !!document.querySelector("#sourceAdd")');
+      selected = file;
       const beforeOpen = calls;
       await click('menu-open-project');
       await waitFor('!document.querySelector("#menu-button").disabled && !!document.querySelector("#sheetView")');

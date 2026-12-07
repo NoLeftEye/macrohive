@@ -58,13 +58,56 @@ test('admite el operador de búsqueda de texto en documentos lógicos', () => {
 
 test('exige nombres únicos normalizados y encuentra un nombre disponible', () => {
   const first = example();
-  const duplicate = { ...example(), name: ' resumen ' };
+  const duplicate = { ...example(), name: 'resumen' };
   assert.throws(() => model.validateNames([first, duplicate]), /Ya existe/);
   assert.throws(() => model.parseDocument(JSON.stringify({
     format: 'mci-auditor-logic', version: 1, kind: 'document', logics: [first, duplicate],
   })), /una lógica/);
   assert.throws(() => model.validateNames([{ name: '  ' }]), /vacío/);
-  assert.equal(model.availableName([{ name: 'Lógica 1' }, { name: 'lógica 3' }]), 'Lógica 2');
+  assert.equal(model.availableName([{ name: 'Logica_1' }, { name: 'logica_3' }]), 'Logica_2');
+});
+
+test('limita nombres y migra los anteriores sin perder nombres válidos ni datos', () => {
+  assert.doesNotThrow(() => model.validateNames([{ name: 'A'.repeat(29) }]));
+  for (const name of ['A'.repeat(30), 'con espacio', 'Lógica', 'a-b']) {
+    assert.throws(() => model.validateNames([{ name }]), /29 caracteres/);
+  }
+  const logics = [
+    { ...example(), name: 'Ventas Ñ', id: 'a' },
+    { ...example(), name: 'Ventas_N', id: 'b' },
+    { ...example(), name: 'A'.repeat(35), id: 'c' },
+    { ...example(), name: 'a'.repeat(34), id: 'd' },
+  ];
+  const result = model.migrateNames(logics);
+  assert.deepEqual(result.logics.map((item) => item.name),
+    ['Ventas_N_2', 'Ventas_N', 'A'.repeat(29), `${'a'.repeat(27)}_2`]);
+  assert.equal(result.logics[0].id, 'a');
+  assert.deepEqual(result.logics[0].groups, logics[0].groups);
+  assert.equal(result.changes.length, 3);
+  assert.deepEqual(model.migrateNames(result.logics).changes, []);
+  model.validateNames(result.logics);
+});
+
+test('importa nombres antiguos con colisiones sin modificar el proyecto si falla', () => {
+  const project = { folders: [], logics: [{ ...example(), id: 'a', folderId: null, order: 0, name: 'Venta_N' }] };
+  const imported = { folders: [], logics: [{ ...example(), id: 'b', folderId: null, order: 0, name: 'Venta Ñ' }] };
+  const added = model.importProject(project, imported);
+  assert.equal(added[0].name, 'Venta_N_2');
+  assert.deepEqual(imported.nameChanges, [{ from: 'Venta Ñ', to: 'Venta_N_2' }]);
+  const before = structuredClone(project);
+  assert.throws(() => model.importProject(project, { folders: [], logics: [{ ...imported.logics[0], name: 'Venta_N' }] }), /Ya existe/);
+  assert.deepEqual(project, before);
+});
+
+test('copia nombres largos sin exceder el límite ni repetir nombres', () => {
+  const original = { ...example(), name: 'A'.repeat(29), id: 'a', folderId: null, order: 0 };
+  const project = { folders: [], logics: [original] };
+  const first = model.copyLogic(project, original);
+  const second = model.copyLogic(project, original);
+  assert.equal(first.name.length, 29);
+  assert.equal(second.name.length, 29);
+  assert.notEqual(first.name.toLowerCase(), second.name.toLowerCase());
+  model.validateProject(project.logics, project.folders);
 });
 
 test('conserva grupos vacíos y el orden al exportar, importar y mover', () => {
@@ -123,14 +166,14 @@ test('copia una lógica de forma independiente, con nombre único y junto a la o
     folders: [{ id: 'f', name: 'Carpeta', order: 0 }],
     logics: [
       { ...example(), id: 'a', folderId: 'f', order: 0 },
-      { ...example(), name: ' resumen (COPIA) ', id: 'b', folderId: 'f', order: 1 },
+      { ...example(), name: 'resumen_COPIA', id: 'b', folderId: 'f', order: 1 },
     ],
   };
   const original = project.logics[0];
   const copy = model.copyLogic(project, original);
-  assert.equal(copy.name, 'Resumen (copia 2)');
+  assert.equal(copy.name, 'Resumen_copia_2');
   assert.notEqual(copy.id, original.id);
-  assert.deepEqual(model.siblings(project, 'f').map((item) => item.name), ['Resumen', 'Resumen (copia 2)', ' resumen (COPIA) ']);
+  assert.deepEqual(model.siblings(project, 'f').map((item) => item.name), ['Resumen', 'Resumen_copia_2', 'resumen_COPIA']);
   copy.groups[0].column = 'Otro';
   copy.measures[0].operation = 'sum';
   copy.conditions[0].value = 'distinto';
@@ -147,7 +190,7 @@ test('copia una lógica sin grupo conservando el orden mixto de la raíz', () =>
   const project = { folders: [{ id: 'f', name: 'Grupo', order: 1 }], logics: [original] };
   const copy = model.copyLogic(project, original);
   assert.equal(copy.folderId, null);
-  assert.deepEqual(model.siblings(project, null).map((item) => item.name), ['Resumen', 'Resumen (copia)', 'Grupo']);
+  assert.deepEqual(model.siblings(project, null).map((item) => item.name), ['Resumen', 'Resumen_copia', 'Grupo']);
   model.validateProject(project.logics, project.folders);
 });
 

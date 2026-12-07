@@ -51,7 +51,7 @@ app.on('browser-window-created', (_event, win) => {
             measures: [{ sheet: 'Escala', column: '', operation: 'count' }], conditions: [],
             analyses: [{ name: 'Demasiados', type: 'bar', sheet: 'Escala', group: 'Categoría',
               measure: { operation: 'count', column: '' } }] },
-          { id: 'c', folderId: null, order: 2, name: 'Límite',
+          { id: 'c', folderId: null, order: 2, name: 'Limite',
             groups: [{ sheet: 'Escala', column: 'Categoría' }],
             measures: [{ sheet: 'Escala', column: '', operation: 'count' }],
             conditions: [{ sheet: 'Escala', column: 'Categoría', operator: '!=', value: 'C500', join: 'AND' }],

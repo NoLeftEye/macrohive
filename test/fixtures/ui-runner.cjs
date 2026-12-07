@@ -187,6 +187,29 @@ app.whenReady().then(async () => {
     assert.equal(await evaluate('document.querySelectorAll(".logic-actions .icon-button").length'), 4);
     await evaluate('document.querySelector(\'[data-action="create"]\').click()');
     await evaluate(`(() => {
+      const input = document.querySelector('[data-field="name"]');
+      input.value = 'Nombre con espacios';
+      input.setSelectionRange(7, 7);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    assert.equal(await evaluate('document.querySelector(\'[data-field="name"]\').value'), 'Nombre_con_espacios');
+    assert.equal(await evaluate('document.querySelector(\'[data-field="name"]\').title'), '10 caracteres restantes');
+    assert.equal(await evaluate('document.querySelector(\'[data-field="name"]\').selectionStart'), 7);
+    await evaluate(`(() => {
+      const input = document.querySelector('[data-field="name"]');
+      input.value += '-';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    assert.equal(await evaluate('document.querySelector(\'[data-field="name"]\').value'), 'Nombre_con_espacios');
+    assert.match(await evaluate('document.querySelector("#errorMsg").textContent'), /ASCII/);
+    await evaluate(`(() => {
+      document.querySelector('#errorOk').click();
+      const input = document.querySelector('[data-field="name"]');
+      input.value = 'Logica_1';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await evaluate(`(() => {
       const root = document.querySelector('.logic-tree-root');
       root.focus(); root.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
     })()`);
@@ -298,7 +321,7 @@ app.whenReady().then(async () => {
     await waitFor('document.querySelectorAll(".logic-list-item").length === 2');
     await evaluate(`(() => {
       const input = document.querySelector('[data-field="name"]');
-      input.value = ' LÓGICA 1 '; input.dispatchEvent(new Event('change', { bubbles: true }));
+      input.value = 'LOGICA_1'; input.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
     assert.match(await evaluate('document.querySelector("#errorMsg").textContent'), /Ya existe/);
     assert.equal(await evaluate('document.querySelector(\'[data-field="name"]\').value'), 'Importada');
@@ -417,10 +440,10 @@ app.whenReady().then(async () => {
       select.value = select.options[1].value;
       select.dispatchEvent(new Event('change', { bubbles: true }));
     })()`);
-    assert.equal(await evaluate('document.querySelector(".logic-folder-children [data-action=select]").textContent'), 'Lógica 2');
+    assert.equal(await evaluate('document.querySelector(".logic-folder-children [data-action=select]").textContent'), 'Logica_2');
     assert.equal(await evaluate('document.querySelector("[data-field=name]").spellcheck'), false);
     await evaluate('document.querySelector(\'[data-action="folder-down"]\').click()');
-    assert.deepEqual(await evaluate('[...document.querySelector(".logic-tree-children").children].filter(x => x.matches(".logic-tree-row")).map(x => x.querySelector("[role=treeitem]").textContent)'), ['Lógica 1', 'Carpeta']);
+    assert.deepEqual(await evaluate('[...document.querySelector(".logic-tree-children").children].filter(x => x.matches(".logic-tree-row")).map(x => x.querySelector("[role=treeitem]").textContent)'), ['Logica_1', 'Carpeta']);
     await evaluate(`(() => {
       const data = new DataTransfer();
       const source = document.querySelector('[data-action="select"][data-index="0"]').parentElement;
@@ -429,9 +452,9 @@ app.whenReady().then(async () => {
       target.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data }));
       target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
     })()`);
-    assert.deepEqual(await evaluate('[...document.querySelectorAll(".logic-folder-children [data-action=select]")].map(x => x.textContent)'), ['Lógica 2', 'Lógica 1']);
+    assert.deepEqual(await evaluate('[...document.querySelectorAll(".logic-folder-children [data-action=select]")].map(x => x.textContent)'), ['Logica_2', 'Logica_1']);
     await evaluate('document.querySelector(\'.logic-folder-children [data-action="tree-up"][data-index="0"]\').click()');
-    assert.deepEqual(await evaluate('[...document.querySelectorAll(".logic-folder-children [data-action=select]")].map(x => x.textContent)'), ['Lógica 1', 'Lógica 2']);
+    assert.deepEqual(await evaluate('[...document.querySelectorAll(".logic-folder-children [data-action=select]")].map(x => x.textContent)'), ['Logica_1', 'Logica_2']);
     await evaluate(`(() => {
       document.querySelector('[data-action="add-groups"]').click();
       document.querySelector('#logic-dialog button[type=submit]').click();
@@ -462,12 +485,12 @@ app.whenReady().then(async () => {
     assert.deepEqual(grouped.logics[1].groups.map((item) => item.column), ['B con espacio', 'A']);
     assert.deepEqual(grouped.logics[1].measures.map((item) => item.operation), ['sum', 'count']);
     await evaluate('document.querySelector(\'[data-action="copy"]\').click()');
-    assert.equal(await evaluate('document.querySelector(\'[data-field="name"]\').value'), 'Lógica 2 (copia)');
-    assert.deepEqual(await evaluate('[...document.querySelectorAll(".logic-folder-children [data-action=select]")].map(x => x.textContent)'), ['Lógica 1', 'Lógica 2', 'Lógica 2 (copia)']);
+    assert.equal(await evaluate('document.querySelector(\'[data-field="name"]\').value'), 'Logica_2_copia');
+    assert.deepEqual(await evaluate('[...document.querySelectorAll(".logic-folder-children [data-action=select]")].map(x => x.textContent)'), ['Logica_1', 'Logica_2', 'Logica_2_copia']);
     await evaluate('document.querySelector(\'[data-section="reports"]\').click()');
-    assert.deepEqual(await evaluate('[...document.querySelectorAll(".logic-folder-children [data-action=select-report]")].map(x => x.textContent)'), ['Lógica 1', 'Lógica 2', 'Lógica 2 (copia)']);
+    assert.deepEqual(await evaluate('[...document.querySelectorAll(".logic-folder-children [data-action=select-report]")].map(x => x.textContent)'), ['Logica_1', 'Logica_2', 'Logica_2_copia']);
     await evaluate('document.querySelector(\'[data-section="logic"]\').click()');
-    assert.equal(await evaluate('document.querySelector(\'[data-field="name"]\').value'), 'Lógica 2 (copia)');
+    assert.equal(await evaluate('document.querySelector(\'[data-field="name"]\').value'), 'Logica_2_copia');
     await evaluate('document.querySelector(\'[data-action="remove-groups"][data-index="0"]\').click()');
     assert.equal(await evaluate('document.querySelectorAll(\'tr[data-row-kind="groups"]\').length'), 1);
     await evaluate('document.querySelector(\'.logic-folder-children [data-action="select"][data-index="1"]\').click()');
@@ -476,7 +499,7 @@ app.whenReady().then(async () => {
     await evaluate('document.querySelector(\'[data-section="excel"]\').click()');
     assert.equal(await evaluate('document.querySelector("#sumFolders .v").textContent'), '1 grupo');
     await evaluate('document.querySelector(\'[data-section="reports"]\').click()');
-    assert.deepEqual(await evaluate('[...document.querySelectorAll(".logic-folder-children [data-action=select-report]")].map(x => x.textContent)'), ['Lógica 1', 'Lógica 2']);
+    assert.deepEqual(await evaluate('[...document.querySelectorAll(".logic-folder-children [data-action=select-report]")].map(x => x.textContent)'), ['Logica_1', 'Logica_2']);
     assert.equal(await evaluate('document.querySelectorAll(".logic-sidebar [draggable=true], .logic-sidebar [data-action*=up], .logic-sidebar [data-action*=delete]").length'), 0);
     await evaluate('document.querySelector(\'[data-section="logic"]\').click()');
     await evaluate(`(() => {

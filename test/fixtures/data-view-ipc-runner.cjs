@@ -156,7 +156,7 @@ app.on('browser-window-created', (_event, win) => {
       await waitFor('document.querySelector("#sumRows .v")?.textContent === "5 de 450 filas"');
       assert.equal(await evaluate('document.querySelector(".data-filter-list summary").textContent'), 'Filtros (2)');
       assert.equal(await evaluate(`(async () => {
-        const report = await window.api.createReport({ name: 'Sin filtro de vista', groups: [],
+        const report = await window.api.createReport({ name: 'Sin_filtro_de_vista', groups: [],
           measures: [{ sheet: 'Excel', column: '', operation: 'count' }], conditions: [] });
         return report.sheets[0].total[0];
       })()`), 450);
@@ -190,12 +190,12 @@ app.on('browser-window-created', (_event, win) => {
         document.querySelector('#logic-dialog button[type=submit]').click();
         document.querySelector('[data-action="create"]').click();
       })()`);
-      await action('\\logica Lógica 1');
-      assert.equal(await evaluate('document.querySelector(".logic-list-item.active .logic-tree-name").textContent'), 'Lógica 1');
-      await action('\\reporte Lógica 1');
+      await action('\\logica Logica_1');
+      assert.equal(await evaluate('document.querySelector(".logic-list-item.active .logic-tree-name").textContent'), 'Logica_1');
+      await action('\\reporte Logica_1');
       await waitFor('document.querySelector(\'[data-action="select-report"]\')?.getAttribute("aria-selected") === "true"');
-      await action('\\reporte Lógica 2');
-      assert.equal(await evaluate('document.querySelector(\'[data-action="select-report"].active\').dataset.name'), 'Lógica 2');
+      await action('\\reporte Logica_2');
+      assert.equal(await evaluate('document.querySelector(\'[data-action="select-report"].active\').dataset.name'), 'Logica_2');
       await action('\\dv API');
       await waitFor('document.querySelector("#sumRows .v")?.textContent === "2 de 3 filas"');
       await action('\\dv inexistente');

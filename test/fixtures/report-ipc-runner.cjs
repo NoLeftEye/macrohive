@@ -298,7 +298,7 @@ app.on('browser-window-created', (_event, win) => {
       const exported = new ExcelJS.Workbook();
       await exported.xlsx.readFile(reportFile);
       assert.deepEqual(exported.worksheets.map((sheet) => sheet.name),
-        ['Ventas - Datos - Resumen', 'Ventas - Datos - Detalle', 'Ventas - Otra - Resumen', 'Ventas - Otra - Detalle']);
+        ['Ventas_Datos_R', 'Ventas_Datos_D', 'Ventas_Otra_R', 'Ventas_Otra_D']);
       assert.deepEqual(exported.worksheets[0].getColumn(1).values.slice(2), ['A', 'B', 'Total general']);
       assert.deepEqual(exported.worksheets[0].getRow(4).values.slice(1), ['Total general', 3, 35]);
       assert.deepEqual(exported.worksheets[1].getSheetValues().slice(1).map((row) => row.slice(1)),
@@ -327,7 +327,7 @@ app.on('browser-window-created', (_event, win) => {
       await waitFor('document.querySelectorAll(".typing-table tbody tr").length === 2');
       assert.deepEqual(await evaluate('[...document.querySelectorAll(".typing-table tbody tr")[1].querySelectorAll("td")].slice(4).map(x => x.textContent)'), ['0', '2', '2']);
       await evaluate('document.querySelectorAll(".typing-table tbody tr")[1].click()');
-      assert.match(await evaluate('document.querySelector(".typing-uses").textContent'), /Ventas \(copia\)/);
+      assert.match(await evaluate('document.querySelector(".typing-uses").textContent'), /Ventas_copia/);
       await evaluate(`(() => {
         const host = document.createElement('div');
         host.id = 'export-limit-test';
@@ -341,7 +341,7 @@ app.on('browser-window-created', (_event, win) => {
           ] };
         const second = { name: 'Segunda', id: 'b', folderId: null, order: 1, groups: [], measures: [],
           conditions: [{ sheet: 'Datos', column: 'Importe', operator: '=', value: '10', join: 'AND' }] };
-        const third = { name: 'Límite', id: 'c', folderId: null, order: 2, groups: [], conditions: [], measures:
+        const third = { name: 'Limite', id: 'c', folderId: null, order: 2, groups: [], conditions: [], measures:
           ['Datos', 'Otra', 'Escala', 'Extra 1', 'Extra 2', 'Extra 3'].map((sheet) =>
             ({ sheet, operation: 'count', column: '' })) };
         window.disposeExportLimitTest = mountReports(host, {
@@ -357,15 +357,15 @@ app.on('browser-window-created', (_event, win) => {
         choices[1].dispatchEvent(new Event('change', { bubbles: true }));
       })()`);
       assert.deepEqual(await evaluate('[...document.querySelectorAll("#export-limit-test .report-export-table tbody tr")].map(row => [...row.children].slice(0, 3).map(x => x.textContent))'),
-        [['Primera', 'Fiscal', '2'], ['Segunda', 'Sin grupo', '1'], ['Límite', 'Sin grupo', '6']]);
+        [['Primera', 'Fiscal', '2'], ['Segunda', 'Sin grupo', '1'], ['Limite', 'Sin grupo', '6']]);
       assert.match(await evaluate('document.querySelector("#export-limit-test .report-export-count").textContent'), /5 de 10/);
       await evaluate('document.querySelector("#export-limit-test .report-export-dialog button[type=submit]").click()');
       await waitFor('document.querySelector("#export-limit-test .report-export-status").textContent === "Reporte exportado."');
       const multiple = new ExcelJS.Workbook();
       await multiple.xlsx.readFile(reportFile);
       assert.deepEqual(multiple.worksheets.map((sheet) => sheet.name),
-        ['Primera - Datos - Resumen', 'Primera - Datos - Detalle', 'Primera - Otra - Resumen',
-          'Primera - Otra - Detalle', 'Segunda - Datos - Detalle']);
+        ['Primera_Datos_R', 'Primera_Datos_D', 'Primera_Otra_R',
+          'Primera_Otra_D', 'Segunda_Datos_D']);
       assert.deepEqual(multiple.worksheets[1].getSheetValues().slice(1).map((row) => row.slice(1)),
         [['Categoría', 'Importe'], ['A', 20]]);
       assert.deepEqual(multiple.worksheets[4].getSheetValues().slice(1).map((row) => row.slice(1)),

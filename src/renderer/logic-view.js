@@ -265,7 +265,11 @@ function mountLogic(section, state, { showError, exportLogics, onChange }) {
     }
     editor.className = 'logic-editor';
     const header = node('div', 'logic-header');
-    header.append(field('Nombre de la lógica', input('name', logic.name, 'Nombre de la lógica')));
+    const nameControl = input('name', logic.name, 'Nombre de la lógica');
+    nameControl.maxLength = LogicModel.MAX_NAME_LENGTH;
+    nameControl.dataset.lastValid = logic.name;
+    nameControl.title = `${LogicModel.MAX_NAME_LENGTH - logic.name.length} caracteres restantes`;
+    header.append(field('Nombre de la lógica', nameControl));
     const destinations = [['', 'Sin grupo'], ...state.folders.map((folder) => [folder.id, folder.name])];
     header.append(field('Grupo', select('folder', logic.folderId || '', destinations, 'Grupo de la lógica')));
     header.append(iconAction('Copiar lógica', 'copy', 'copy'), iconAction('Exportar lógica', 'export', 'export-one'),
@@ -589,6 +593,10 @@ function mountLogic(section, state, { showError, exportLogics, onChange }) {
           expandedFolders.add(addedFolder.id);
         });
         treeExpanded = true;
+        if (imported.nameChanges.length) {
+          showError('Se renombraron lógicas importadas:\n' +
+            imported.nameChanges.map(({ from, to }) => `${from} → ${to}`).join('\n'));
+        }
       } else if (command === 'export-one' && logic) {
         await exportLogics([logic], 'logic');
       } else if (command === 'export-document') {
@@ -636,6 +644,25 @@ function mountLogic(section, state, { showError, exportLogics, onChange }) {
     }
   }, { signal });
 
+  section.addEventListener('input', (event) => {
+    const control = event.target;
+    if (!(control instanceof HTMLInputElement) || control.dataset.field !== 'name' || !selected()) return;
+    const value = control.value.replace(/ /g, '_');
+    if (value.length > LogicModel.MAX_NAME_LENGTH || /[^A-Za-z0-9._]/.test(value)) {
+      control.value = control.dataset.lastValid;
+      showError('El nombre solo admite letras y números ASCII, punto y guion bajo, hasta 29 caracteres.');
+    } else {
+      if (value !== control.value) {
+        const start = control.selectionStart;
+        const end = control.selectionEnd;
+        control.value = value;
+        control.setSelectionRange(start, end);
+      }
+      control.dataset.lastValid = value;
+    }
+    control.title = `${LogicModel.MAX_NAME_LENGTH - control.value.length} caracteres restantes`;
+  }, { signal });
+
   section.addEventListener('change', (event) => {
     const control = event.target;
     if (dialog.contains(control)) return;
@@ -656,6 +683,8 @@ function mountLogic(section, state, { showError, exportLogics, onChange }) {
         renderList();
       } catch (error) {
         control.value = logic.name;
+        control.dataset.lastValid = logic.name;
+        control.title = `${LogicModel.MAX_NAME_LENGTH - logic.name.length} caracteres restantes`;
         showError(error.message);
       }
     }

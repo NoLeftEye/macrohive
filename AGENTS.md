@@ -381,9 +381,16 @@ vacía; las demás usan `sum`, `average`, `min` o `max`. Cada condición incluye
 `operator`, `value` y `join` (`AND` o `OR`); el conector de la primera se
 ignora. La importación valida estructura y versión antes de añadir lógicas,
 sin reemplazar las existentes y conserva el orden importado al final de la raíz.
-Los nombres de lógicas y de grupos deben ser únicos dentro de su respectiva categoría,
-ignorando espacios exteriores y mayúsculas/minúsculas; se rechaza toda la importación
-ante cualquier conflicto. Los cambios de nombre inválidos se revierten.
+Los nombres de lógicas admiten de 1 a 29 caracteres ASCII: letras, números, `.` y
+`_`; son únicos sin distinguir mayúsculas. Al escribir, los espacios se sustituyen
+por `_`, se rechazan otros caracteres y el tooltip indica los caracteres restantes.
+Los nombres automáticos y de copia respetan el límite. Al abrir proyectos anteriores
+o importar lógicas se normalizan los acentos, se sustituyen por `_` los caracteres no
+permitidos, se trunca a 29 y se resuelven colisiones con un contador. Se notifican
+los nombres cambiados; la migración del proyecto se guarda mediante la cola normal.
+La importación sigue rechazando conflictos entre nombres ya válidos y entre grupos.
+Los grupos siguen siendo únicos ignorando espacios exteriores y mayúsculas/minúsculas.
+Los cambios de nombre inválidos se revierten.
 `kind: "logic"` exige exactamente una lógica; un documento importado puede contener
 solo grupos vacíos, pero no estar completamente vacío. De la versión 1 solo se acepta
 un archivo con exactamente una lógica, que se añade sin grupo al final de la raíz.
@@ -400,7 +407,7 @@ Ejemplo de una lógica exportada:
   "version": 3,
   "kind": "logic",
   "logics": [{
-    "name": "Resumen de ventas",
+    "name": "Resumen_de_ventas",
     "groups": [{ "sheet": "Ventas", "column": "Tipo de artículo" }],
     "measures": [
       { "operation": "count", "sheet": "Ventas", "column": "" },
@@ -506,7 +513,8 @@ lógica visible. Las demás lógicas no reciben esa opción.
 Detalle incluye solo las columnas originales y las filas filtradas en el orden
 del origen, sin grupos, medidas ni total, y sin cambiar la expansión. Los
 nombres de las hojas identifican la lógica y el origen cuando el espacio lo
-permite. El worker genera
+permite, terminan en `_R` para resumen o `_D` para detalle y usan un contador
+antes del sufijo para evitar colisiones sin distinguir mayúsculas. El worker genera
 el libro por streaming en un temporal y lo publica tras comprobar la vigencia;
 los errores no deben reemplazar el destino. Los nombres se ajustan a las reglas
 de Excel, y se rechazan resultados que excedan sus límites de filas, columnas
@@ -526,7 +534,7 @@ tipados se guardan como números de Excel y pueden perder precisión.
 | `scheduleApi(sourceId, seconds)` / `api:schedule` | Programa la fuente API con segundos enteros de 1 a 86400, o de 15 a 86400 si tiene columnas calculadas; `null` detiene la programación. |
 | `onScheduleEvent(callback)` / `api:schedule-event` | Notifica estado, tiempo restante, detención, errores, actualización con `sheets` y `sources`, o salida del worker. |
 | `testApi(config)` / `api:test` | Prueba la petición sin guardar el dataset; devuelve estado, duración, columnas/registros y candidatas, o un error. |
-| `openProject()` / `project:open` | Abre o crea SQLite y devuelve `{ ok: true, sheets, sources, projectState }`, o `{ ok: false, message }`. `projectState` contiene `{ logics, folders, filters }`; cada filtro se agrupa por ID de fuente. |
+| `openProject()` / `project:open` | Abre o crea SQLite y devuelve `{ ok: true, sheets, sources, projectState }`, o `{ ok: false, message }`. `projectState` contiene `{ logics, folders, filters, nameChanges? }`; cada filtro se agrupa por ID de fuente y `nameChanges` enumera las migraciones de nombres. |
 | `saveProjectLogics(logics, folders)` / `project:save-logics`; `saveProjectFilters(sources)` / `project:save-filters` | Validan y guardan atómicamente los JSON, con escrituras serializadas. |
 | `confirmProjectReplacement()` / `project:confirm-replace` | Ofrece guardar, descartar o cancelar y devuelve `save`, `discard` o `cancel`. |
 | `chooseProject()` / `project:choose`; `saveProject()` / `project:save` | Eligen archivo `.mhv` para abrir o guardar; el guardado devuelve `false` si se cancela. |
@@ -638,7 +646,7 @@ se informa su ubicación. No se consulta una API al abrir.
 | Aspecto, controles o estructura de la ventana | `index.html`, `styles.css`, `renderer.js` y `main.js`: mantener coherentes los identificadores, las secciones y el overlay nativo. La CSP y la fuente local de iconos están en `index.html`. |
 | Tamaño de celdas, scroll o virtualización | `renderer.js` y `styles.css`. Mantener sincronizados `ROW_H` y `--row-h`, `IDX_W` y el ancho de `.cell.idx`, y `COL_W` y el ancho de `.cell`; afectan al cálculo de posiciones y al dibujo. Revisar también el tamaño de bloque y la caché al cambiar las consultas de filas. |
 | Filtros de Vista de datos o refresco programado API | `data-toolbar.js`, `renderer.js`, `data-view.js`, `refresh-scheduler.js`, `worker.js`, `main.js` y `preload.js`; mantener las reglas compartidas de `report-engine.js` y probar `test/data-view.test.js` y `test/fixtures/data-view-ipc-runner.cjs`. |
-| Dependencias o comandos | `package.json` y `package-lock.json`; revisar los consumidores de la dependencia y los comandos documentados. ExcelJS lo usa el parser y las pruebas; Electron y Electron Forge controlan ejecución y distribución. |
+| Dependencias o comandos | `package.json` y `package-lock.json`; revisar los consumidores de la dependencia y los comandos documentados. ExcelJS lo usan el parser, la exportación y las pruebas; su dependencia Archiver se fija a la versión 5 mediante `overrides` para generar ZIP válidos con el Node de Electron. Electron y Electron Forge controlan ejecución y distribución. |
 | Ventana, empaquetado o instaladores | `main.js`, `package.json` y `forge.config.js`, según el cambio. Forge configura ASAR y los makers Squirrel, ZIP, DEB y RPM; comprobar los formatos y plataformas afectados. |
 
 Al agregar o eliminar una responsabilidad, revisar sus puntos de entrada,

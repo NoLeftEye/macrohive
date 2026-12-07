@@ -4,6 +4,7 @@ const LogicModel = (() => {
   const OPERATORS = ['=', '!=', '>', '<', '>=', '<=', '~'];
   const MEASURES = ['count', 'sum', 'average', 'min', 'max'];
   const JOINS = ['AND', 'OR'];
+  const MAX_NAME_LENGTH = 29;
 
   function isObject(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -43,11 +44,14 @@ const LogicModel = (() => {
     }
   }
 
-  function validateNames(logics) {
+  function validateNames(logics, legacy = false) {
     const names = new Set();
     for (const logic of logics) {
       if (typeof logic.name !== 'string' || !logic.name.trim()) {
         throw new Error('El nombre de la lógica no puede estar vacío.');
+      }
+      if (!legacy && (logic.name.length > MAX_NAME_LENGTH || !/^[A-Za-z0-9._]+$/.test(logic.name))) {
+        throw new Error(`El nombre de la lógica debe tener hasta ${MAX_NAME_LENGTH} caracteres: letras y números ASCII, punto o guion bajo.`);
       }
       const key = logic.name.trim().toLowerCase();
       if (names.has(key)) throw new Error(`Ya existe una lógica con el nombre ${JSON.stringify(logic.name.trim())}.`);
@@ -58,8 +62,49 @@ const LogicModel = (() => {
   function availableName(logics) {
     const names = new Set(logics.map((logic) => logic.name.trim().toLowerCase()));
     let number = 1;
-    while (names.has(`lógica ${number}`)) number++;
-    return `Lógica ${number}`;
+    while (names.has(`logica_${number}`)) number++;
+    return `Logica_${number}`;
+  }
+
+  function uniqueName(base, names) {
+    let number = 1;
+    let name;
+    do {
+      const suffix = number === 1 ? '' : `_${number}`;
+      name = `${base.slice(0, MAX_NAME_LENGTH - suffix.length)}${suffix}`;
+      number++;
+    } while (names.has(name.toLowerCase()));
+    names.add(name.toLowerCase());
+    return name;
+  }
+
+  function migrateNames(logics, existing = []) {
+    const names = new Set(existing.map((logic) => logic.name.toLowerCase()));
+    const reserved = new Set(names);
+    for (const logic of logics) {
+      if (logic.name.length <= MAX_NAME_LENGTH && /^[A-Za-z0-9._]+$/.test(logic.name) &&
+          !reserved.has(logic.name.toLowerCase())) {
+        reserved.add(logic.name.toLowerCase());
+      }
+    }
+    const changes = [];
+    const migrated = logics.map((logic) => {
+      const original = logic.name;
+      const valid = original.length <= MAX_NAME_LENGTH && /^[A-Za-z0-9._]+$/.test(original);
+      let name;
+      if (valid && !names.has(original.toLowerCase())) {
+        name = original;
+        names.add(name.toLowerCase());
+      } else {
+        const base = original.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^A-Za-z0-9._]/g, '_').slice(0, MAX_NAME_LENGTH) || 'Logica';
+        name = uniqueName(base, reserved);
+        names.add(name.toLowerCase());
+      }
+      if (name !== original) changes.push({ from: original, to: name });
+      return { ...logic, name };
+    });
+    return { logics: migrated, changes };
   }
 
   function cleanLogic(logic) {
@@ -77,9 +122,8 @@ const LogicModel = (() => {
   function copyLogic(project, logic) {
     if (!project.logics.includes(logic)) throw new Error('La lógica seleccionada no está disponible.');
     const names = new Set(project.logics.map((item) => item.name.trim().toLowerCase()));
-    let name = `${logic.name} (copia)`;
-    let number = 2;
-    while (names.has(name.trim().toLowerCase())) name = `${logic.name} (copia ${number++})`;
+    const suffix = '_copia';
+    const name = uniqueName(`${logic.name.slice(0, MAX_NAME_LENGTH - suffix.length)}${suffix}`, names);
     const copy = { ...cleanLogic(logic), name, id: newId(project), folderId: logic.folderId,
       order: siblings(project, logic.folderId).length };
     project.logics.push(copy);
@@ -99,10 +143,10 @@ const LogicModel = (() => {
     }
   }
 
-  function validateProject(logics, folders) {
+  function validateProject(logics, folders, legacy = false) {
     if (!Array.isArray(logics) || !Array.isArray(folders)) throw new Error('El documento lógico no es válido.');
     logics.forEach(validateLogic);
-    validateNames(logics);
+    validateNames(logics, legacy);
     validateFolders(folders);
     const ids = new Set();
     for (const item of [...folders, ...logics]) {
@@ -130,6 +174,7 @@ const LogicModel = (() => {
     }
     if (kind === 'logic') {
       validateLogic(logics[0]);
+      validateNames(logics);
       return { format: FORMAT, version: VERSION, kind, logics: [cleanLogic(logics[0])] };
     }
     validateProject(logics, folders);
@@ -159,7 +204,7 @@ const LogicModel = (() => {
       validateLogic(document.logics[0]);
       return { folders: [], logics: [{ ...cleanLogic(document.logics[0]), id: 'legacy', folderId: null, order: 0 }] };
     }
-    validateProject(document.logics, document.folders);
+    validateProject(document.logics, document.folders, true);
     if (!document.logics.length && !document.folders.length) throw new Error('El documento está vacío.');
     return {
       folders: document.folders.map(({ id, name, order }) => ({ id, name, order })),
@@ -195,9 +240,11 @@ const LogicModel = (() => {
   }
 
   function importProject(project, imported) {
-    validateProject(imported.logics, imported.folders);
-    validateNames([...project.logics, ...imported.logics]);
+    validateProject(imported.logics, imported.folders, true);
     validateFolders([...project.folders, ...imported.folders]);
+    validateNames([...project.logics, ...imported.logics.filter((logic) =>
+      logic.name.length <= MAX_NAME_LENGTH && /^[A-Za-z0-9._]+$/.test(logic.name))]);
+    const migrated = migrateNames(imported.logics, project.logics);
     const offset = siblings(project, null).length;
     const ids = new Map();
     const existing = { folders: [...project.folders], logics: [...project.logics] };
@@ -207,12 +254,13 @@ const LogicModel = (() => {
       existing.folders.push({ id });
     }
     const folders = imported.folders.map((folder) => ({ ...folder, id: ids.get(folder.id), order: folder.order + offset }));
-    const logics = imported.logics.map((logic) => ({
+    const logics = migrated.logics.map((logic) => ({
       ...logic, id: ids.get(logic.id), folderId: logic.folderId === null ? null : ids.get(logic.folderId),
       order: logic.order + (logic.folderId === null ? offset : 0),
     }));
     project.folders.push(...folders);
     project.logics.push(...logics);
+    imported.nameChanges = migrated.changes;
     return logics;
   }
 
@@ -235,8 +283,8 @@ const LogicModel = (() => {
     return `[${JSON.stringify(sheet)}][${JSON.stringify(column)}]`;
   }
 
-  return { OPERATORS, MEASURES, makeDocument, parseDocument, incompatibilities, formatReference, validateNames,
-    validateFolders, validateProject, availableName, copyLogic, siblings, newId, moveItem, importProject };
+  return { OPERATORS, MEASURES, MAX_NAME_LENGTH, makeDocument, parseDocument, incompatibilities, formatReference, validateNames,
+    validateFolders, validateProject, migrateNames, availableName, copyLogic, siblings, newId, moveItem, importProject };
 })();
 
 if (typeof module !== 'undefined') module.exports = LogicModel;

@@ -89,23 +89,26 @@ function prepareLogics(data, selections) {
 }
 
 function sheetName(source, mode, used, logicName) {
-  const suffix = mode === 'summary' ? ' - Resumen' : ' - Detalle';
-  const clean = (text) => text.replace(/[\\/*?:[\]\x00-\x1f\x7f\ufffe\uffff]/g, ' ').trim().replace(/^'+|'+$/g, '').trim();
+  const suffix = mode === 'summary' ? '_R' : '_D';
+  const clean = (text) => text.replace(/[\\/*?:[\]\x00-\x1f\x7f\ufffe\uffff]/g, '_')
+    .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '_')
+    .trim().replace(/^'+|'+$/g, '').trim();
+  const slice = (text, length) => text.slice(0, length).replace(/[\ud800-\udbff]$/, '');
   const base = clean(source) || 'Hoja';
   const logic = logicName ? clean(logicName) || 'Lógica' : '';
   let number = 1;
   let name;
   do {
-    const unique = number === 1 ? '' : ` (${number})`;
+    const unique = number === 1 ? '' : `_${number}`;
     const available = 31 - suffix.length - unique.length;
     let prefix = base;
     if (logic) {
-      const space = available - 3;
-      const sourceLength = Math.min(base.length, Math.max(Math.floor(space / 2), space - logic.length));
-      prefix = `${logic.slice(0, space - sourceLength).replace(/[\ud800-\udbff]$/, '')} - ${base.slice(0, sourceLength)}`;
+      const space = available - 1;
+      const sourceLength = Math.min(base.length, Math.max(1, Math.floor(space / 2), space - logic.length));
+      prefix = `${slice(logic, space - sourceLength)}_${slice(base, sourceLength)}`;
     }
-    prefix = prefix.slice(0, available).replace(/[\ud800-\udbff]$/, '');
-    name = `${prefix}${suffix}${unique}`;
+    prefix = slice(prefix, available);
+    name = `${prefix}${unique}${suffix}`;
     number++;
   } while (used.has(name.toLowerCase()));
   used.add(name.toLowerCase());

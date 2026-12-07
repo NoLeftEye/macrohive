@@ -8,12 +8,14 @@ const FILTERS_FILE = 'filtros.json';
 const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 const OPERATORS = new Set(LogicModel.OPERATORS);
 
-function validateLogics(document) {
+function validateLogics(document, legacy = false) {
   if (!document || document.format !== 'macrohive-project-logics' || document.version !== 1) {
     throw new Error('El archivo de lógicas del proyecto no es compatible.');
   }
-  LogicModel.validateProject(document.logics, document.folders);
-  return { logics: document.logics, folders: document.folders };
+  LogicModel.validateProject(document.logics, document.folders, legacy);
+  if (!legacy) return { logics: document.logics, folders: document.folders };
+  const { logics, changes } = LogicModel.migrateNames(document.logics);
+  return { logics, folders: document.folders, ...(changes.length ? { nameChanges: changes } : {}) };
 }
 
 function validateFilters(document) {
@@ -53,7 +55,7 @@ async function readOptional(file, validate, fallback) {
 
 async function loadProjectState(dir) {
   const [logic, filters] = await Promise.all([
-    readOptional(path.join(dir, LOGICS_FILE), validateLogics, { logics: [], folders: [] }),
+    readOptional(path.join(dir, LOGICS_FILE), (document) => validateLogics(document, true), { logics: [], folders: [] }),
     readOptional(path.join(dir, FILTERS_FILE), validateFilters, []),
   ]);
   return { ...logic, filters };

@@ -30,3 +30,18 @@ test('rechaza documentos corruptos y no reemplaza datos válidos al guardar un d
   await fs.writeFile(path.join(dir, ProjectState.LOGICS_FILE), '{');
   await assert.rejects(ProjectState.loadProjectState(dir), /logicas\.json/);
 });
+
+test('carga y guarda proyectos anteriores con nombres migrados', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'macrohive-state-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const logics = [{ id: 'a', folderId: null, order: 0, name: 'Lógica anterior',
+    groups: [], measures: [], conditions: [] }];
+  await fs.writeFile(path.join(dir, ProjectState.LOGICS_FILE), JSON.stringify({
+    format: 'macrohive-project-logics', version: 1, logics, folders: [],
+  }));
+  const state = await ProjectState.loadProjectState(dir);
+  assert.equal(state.logics[0].name, 'Logica_anterior');
+  assert.deepEqual(state.nameChanges, [{ from: 'Lógica anterior', to: 'Logica_anterior' }]);
+  await ProjectState.saveLogics(dir, state.logics, state.folders);
+  assert.equal((await ProjectState.loadProjectState(dir)).nameChanges, undefined);
+});

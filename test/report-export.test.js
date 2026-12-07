@@ -3,9 +3,44 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { crc32 } = require('node:zlib');
 const ExcelJS = require('exceljs');
+const yauzl = require('yauzl');
 const engine = require('../src/worker/report-engine');
 const { exportReport, prepare, prepareLogics } = require('../src/worker/report-export');
+
+async function checkZip(file) {
+  const zip = await new Promise((resolve, reject) => {
+    yauzl.open(file, { lazyEntries: true }, (error, result) => error ? reject(error) : resolve(result));
+  });
+  const entries = [];
+  await new Promise((resolve, reject) => {
+    zip.on('error', reject);
+    zip.on('end', resolve);
+    zip.on('entry', async (entry) => {
+      try {
+        const stream = await new Promise((ok, fail) => zip.openReadStream(entry, (error, result) =>
+          error ? fail(error) : ok(result)));
+        let checksum = 0;
+        let size = 0;
+        for await (const chunk of stream) {
+          checksum = crc32(chunk, checksum);
+          size += chunk.length;
+        }
+        assert.equal(size, entry.uncompressedSize, entry.fileName);
+        assert.equal(checksum, entry.crc32, entry.fileName);
+        if (entry.fileName.endsWith('.xml') || entry.fileName.endsWith('.rels')) assert.ok(size > 0, entry.fileName);
+        entries.push(entry.fileName);
+        zip.readEntry();
+      } catch (error) {
+        zip.close();
+        reject(error);
+      }
+    });
+    zip.readEntry();
+  });
+  assert.ok(entries.includes('xl/workbook.xml'));
+}
 
 function reports(threshold = '20') {
   const sheet = { name: 'Datos', headers: ['Grupo', 'Importe', 'Texto', 'Fecha', 'Activo'], rows: [
@@ -25,9 +60,10 @@ test('exporta resumen ordenado y detalle filtrado sin modificar grupos contraíd
   const destination = path.join(directory, 'reporte.xlsx');
   const report = reports();
   await exportReport(report, [{ sheet: 0, mode: 'both', sort: { column: 1, direction: 'asc' } }], destination);
+  await checkZip(destination);
   const book = new ExcelJS.Workbook();
   await book.xlsx.readFile(destination);
-  assert.deepEqual(book.worksheets.map((sheet) => sheet.name), ['Datos - Resumen', 'Datos - Detalle']);
+  assert.deepEqual(book.worksheets.map((sheet) => sheet.name), ['Datos_R', 'Datos_D']);
   const summary = book.worksheets[0];
   assert.deepEqual(summary.getRow(1).values.slice(1), ['Grupo', 'Suma-Importe']);
   assert.deepEqual(summary.getRow(2).values.slice(1), ['A', 20]);
@@ -64,11 +100,29 @@ test('incluye texto literal, tipos y nombres válidos únicos para hojas selecci
   await book.xlsx.readFile(destination);
   assert.equal(book.worksheets.length, 2);
   assert.ok(book.worksheets.every((sheet) => sheet.name.length <= 31 && !/[\\/*?:[\]]/.test(sheet.name)));
+  assert.ok(book.worksheets.every((sheet) => sheet.name.endsWith('_D')));
   assert.notEqual(book.worksheets[0].name.toLowerCase(), book.worksheets[1].name.toLowerCase());
   assert.deepEqual(book.worksheets[0].getColumn(1).values.slice(2), ['A', 'B', 'A']);
   assert.equal(book.worksheets[0].getColumn(3).values.includes('=1+1'), true);
   assert.equal(book.worksheets[0].getColumn(4).values.includes('02/01/2024'), true);
   assert.equal(book.worksheets[0].getColumn(5).values.includes(true), true);
+});
+
+test('distingue orígenes similares y reserva el sufijo con nombres de lógica largos', async (t) => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'macrohive-report-export-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const destination = path.join(directory, 'reporte.xlsx');
+  const source = reports('0')[0];
+  const report = [source, { ...source, sheet: { ...source.sheet, name: source.sheet.name.toUpperCase() } }];
+  const logicName = 'A'.repeat(29);
+  await exportReport(report, [{ sheet: 0, mode: 'both', logicName }, { sheet: 1, mode: 'both', logicName }], destination);
+  await checkZip(destination);
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.readFile(destination);
+  const names = book.worksheets.map((sheet) => sheet.name);
+  assert.equal(new Set(names.map((name) => name.toLowerCase())).size, 4);
+  assert.ok(names.every((name) => name.length <= 31));
+  assert.deepEqual(names.map((name) => name.slice(-2)), ['_R', '_D', '_R', '_D']);
 });
 
 test('valida selecciones, máximo de diez hojas y límites de Excel', () => {
@@ -101,8 +155,8 @@ test('prepara lógicas independientes y valida el total de hojas y las referenci
   assert.throws(() => prepareLogics(data, [chosen[0], chosen[0]]), /más de una vez/);
   assert.throws(() => prepareLogics(data, [{ logic: logic('L0'), mode: 'summary',
     sorts: [{ sheet: 1, sort: { column: 0, direction: 'asc' } }] }]), /orden/);
-  assert.throws(() => prepareLogics(data, [{ logic: { ...logic('Inválida'), groups: [{ sheet: 'Ausente', column: 'X' }] },
-    mode: 'detail', sorts: [] }]), /Inválida.*hoja/i);
+  assert.throws(() => prepareLogics(data, [{ logic: { ...logic('Invalida'), groups: [{ sheet: 'Ausente', column: 'X' }] },
+    mode: 'detail', sorts: [] }]), /Invalida.*hoja/i);
 });
 
 test('exporta todas las páginas y filas con grupos anidados contraídos', async (t) => {
@@ -135,7 +189,7 @@ test('exporta solo encabezados cuando el filtro no encuentra filas y exporta sin
   assert.deepEqual(empty.worksheets[0].getRow(1).values.slice(1), ['Grupo', 'Importe', 'Texto', 'Fecha', 'Activo']);
 
   const source = { name: 'Datos', headers: ['Valor'], rows: [[1], [2], [3]] };
-  const logic = { name: 'Sin grupos', groups: [], measures: [], conditions:
+  const logic = { name: 'Sin_grupos', groups: [], measures: [], conditions:
     [{ sheet: 'Datos', column: 'Valor', operator: '>=', value: '2', join: 'AND' }] };
   await exportReport(engine.createReport(logic, [source]), [{ sheet: 0, mode: 'detail' }], destination);
   const book = new ExcelJS.Workbook();
